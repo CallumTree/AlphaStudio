@@ -1,90 +1,58 @@
 /**
  * AlphaStudio - Background Removal Utility
  * Supports:
- * 1. AI Cutout (@imgly/background-removal with CDN fallback)
+ * 1. AI Cutout (@imgly/background-removal, lazy-loaded)
  * 2. Magic Wand & Chroma-Key (Color-based transparent removal with tolerance & feathering)
  * 3. Manual Brush Eraser / Restore
  * 4. Transparent Edge Trimming & Defringe
  * 5. Sticker Border generation
  */
 
-import { removeBackground as imglyRemoveBg } from '@imgly/background-removal';
 
 // Progress callback type
 export type ProgressCallback = (progress: number, status: string) => void;
 
 /**
- * Remove background using the client-side AI model
+ * Remove background using the client-side AI model.
+ * The engine is loaded lazily so it stays out of the main bundle.
+ * Progress is reported as one combined 0-1 value: model download takes the
+ * first 70%, segmentation the rest.
  */
 export async function removeBackgroundAI(
   imageSource: Blob | File | string,
   onProgress?: ProgressCallback
 ): Promise<Blob> {
-  onProgress?.(0.1, 'Initializing AI neural model...');
+  onProgress?.(0.02, 'Loading AI engine…');
+  const { removeBackground } = await import('@imgly/background-removal');
 
-  try {
-    const blob = await imglyRemoveBg(imageSource, {
-      progress: (key: string, current: number, total: number) => {
-        if (total > 0) {
-          const ratio = Math.min(1, current / total);
-          const percent = Math.round(ratio * 100);
-          const label = key.includes('fetch')
-            ? `Downloading model: ${percent}%`
-            : `Segmenting image: ${percent}%`;
-          onProgress?.(ratio, label);
-        } else {
-          onProgress?.(0.5, 'Processing neural segmentation...');
-        }
-      },
-      output: {
-        format: 'image/png',
-        quality: 1.0,
-      },
-    });
+  const downloads = new Map<string, { current: number; total: number }>();
+  let last = 0.02;
+  const report = (value: number, label: string) => {
+    last = Math.max(last, Math.min(0.99, value));
+    onProgress?.(last, label);
+  };
 
-    onProgress?.(1.0, 'Background removed successfully!');
-    return blob;
-  } catch (err) {
-    console.warn('npm @imgly/background-removal failed, trying CDN fallback...', err);
-    onProgress?.(0.3, 'Retrying via high-speed CDN bundle...');
-
-    // Fallback: Check if window.imglyRemoveBackground is loaded or inject script
-    const cdnBlob = await fallbackViaCDN(imageSource, onProgress);
-    return cdnBlob;
-  }
-}
-
-/**
- * Fallback to CDN bundle if Vite local asset resolution has cross-origin or worker mime issues
- */
-async function fallbackViaCDN(
-  imageSource: Blob | File | string,
-  onProgress?: ProgressCallback
-): Promise<Blob> {
-  // Ensure CDN script is loaded
-  if (!(window as unknown as { imglyRemoveBackground?: (img: unknown) => Promise<Blob> }).imglyRemoveBackground) {
-    onProgress?.(0.4, 'Loading AI engine from CDN...');
-    await new Promise<void>((resolve, reject) => {
-      const existing = document.getElementById('imgly-cdn-script');
-      if (existing) {
-        existing.addEventListener('load', () => resolve());
-        existing.addEventListener('error', () => reject(new Error('CDN failed to load')));
-        return;
+  const blob = await removeBackground(imageSource, {
+    progress: (key: string, current: number, total: number) => {
+      if (key.includes('fetch')) {
+        downloads.set(key, { current, total });
+        let c = 0;
+        let t = 0;
+        downloads.forEach((d) => {
+          c += d.current;
+          t += d.total;
+        });
+        report(t > 0 ? 0.02 + (c / t) * 0.68 : last, 'Downloading AI model (first time only)…');
+      } else {
+        const ratio = total > 0 ? current / total : 0.5;
+        report(0.7 + ratio * 0.29, 'Cutting out subject…');
       }
-      const script = document.createElement('script');
-      script.id = 'imgly-cdn-script';
-      script.src = 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/dist/bundle.js';
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error('Failed to load @imgly from CDN'));
-      document.head.appendChild(script);
-    });
-  }
+    },
+    output: { format: 'image/png', quality: 1.0 },
+  });
 
-  const fn = (window as unknown as { imglyRemoveBackground: (img: unknown) => Promise<Blob> }).imglyRemoveBackground;
-  if (!fn) throw new Error('AI Background Removal engine could not be initialized.');
-
-  onProgress?.(0.7, 'Executing AI segmentation...');
-  return await fn(imageSource);
+  onProgress?.(1, 'Done');
+  return blob;
 }
 
 /**
@@ -143,25 +111,37 @@ export function removeColorBackground(
   } else {
     // Contiguous Flood Fill removal from clicked pixel
     const visited = new Uint8Array(width * height);
-    const queue: [number, number][] = [[Math.round(seedX), Math.round(seedY)]];
+    // Typed-array stack of pixel indices (avoids millions of small arrays on big photos)
+    let stack = new Int32Array(Math.max(1024, width * 4));
+    let sp = 0;
+    const sx = Math.min(width - 1, Math.max(0, Math.round(seedX)));
+    const sy = Math.min(height - 1, Math.max(0, Math.round(seedY)));
+    const push = (i: number) => {
+      if (sp >= stack.length) {
+        const bigger = new Int32Array(stack.length * 2);
+        bigger.set(stack);
+        stack = bigger;
+      }
+      stack[sp++] = i;
+    };
+    push(sy * width + sx);
 
-    while (queue.length > 0) {
-      const [x, y] = queue.pop()!;
-      if (x < 0 || x >= width || y < 0 || y >= height) continue;
-      const idx = y * width + x;
+    while (sp > 0) {
+      const idx = stack[--sp];
       if (visited[idx]) continue;
       visited[idx] = 1;
+      const x = idx % width;
+      const y = (idx - x) / width;
 
       const pIdx = idx * 4;
       const diff = colorDiff(data[pIdx], data[pIdx + 1], data[pIdx + 2]);
 
       if (diff <= tolDist) {
         data[pIdx + 3] = 0; // Transparent
-        // Enqueue 4-neighbors
-        if (x + 1 < width && !visited[idx + 1]) queue.push([x + 1, y]);
-        if (x - 1 >= 0 && !visited[idx - 1]) queue.push([x - 1, y]);
-        if (y + 1 < height && !visited[idx + width]) queue.push([x, y + 1]);
-        if (y - 1 >= 0 && !visited[idx - width]) queue.push([x, y - 1]);
+        if (x + 1 < width && !visited[idx + 1]) push(idx + 1);
+        if (x - 1 >= 0 && !visited[idx - 1]) push(idx - 1);
+        if (y + 1 < height && !visited[idx + width]) push(idx + width);
+        if (y - 1 >= 0 && !visited[idx - width]) push(idx - width);
       } else if (diff <= tolDist + featherDist && featherDist > 0) {
         const alphaFactor = (diff - tolDist) / featherDist;
         data[pIdx + 3] = Math.round(data[pIdx + 3] * alphaFactor);

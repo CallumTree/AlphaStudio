@@ -1,77 +1,38 @@
 import React from 'react';
-import { Layers, Sparkles } from 'lucide-react';
+import { Type, Scissors } from 'lucide-react';
 
-export type AppTab = 'white-remover' | 'create-text' | 'advanced';
+export type AppTab = 'text' | 'cutout';
 
-interface HeaderProps {
-  currentTab: AppTab;
-  onSelectTab: (tab: AppTab) => void;
-}
+const TABS: { id: AppTab; label: string; icon: React.ReactNode }[] = [
+  { id: 'text', label: 'Text', icon: <Type className="w-4 h-4" /> },
+  { id: 'cutout', label: 'Cutout', icon: <Scissors className="w-4 h-4" /> },
+];
 
-export function Header({ currentTab, onSelectTab }: HeaderProps) {
+export function Header({ currentTab, onSelectTab }: { currentTab: AppTab; onSelectTab: (t: AppTab) => void }) {
   return (
-    <header className="sticky top-0 z-40 bg-neutral-950/80 backdrop-blur-md border-b border-neutral-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-8 h-16">
-          {/* Zone 1: Single text element wordmark */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-500 to-violet-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
-              <Layers className="w-4 h-4" />
-            </div>
-            <span className="text-base font-bold tracking-tight text-white whitespace-nowrap">
-              AlphaStudio
-            </span>
-          </div>
+    <header className="sticky top-0 z-40 bg-neutral-950/85 backdrop-blur-md border-b border-neutral-800/80">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
+        <a href="/" className="flex items-center gap-2 shrink-0" aria-label="AlphaStudio home">
+          <img src="/icon.svg" alt="" className="w-7 h-7" />
+          <span className="text-base font-bold tracking-tight text-white">AlphaStudio</span>
+        </a>
 
-          {/* Zone 2: Concise single-line navigation links */}
-          <nav className="flex items-center gap-1 sm:gap-2">
+        <nav aria-label="Tools" className="flex bg-neutral-900 border border-neutral-800 rounded-xl p-1 gap-1">
+          {TABS.map((t) => (
             <button
+              key={t.id}
               type="button"
-              onClick={() => onSelectTab('white-remover')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                currentTab === 'white-remover'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
+              aria-current={currentTab === t.id ? 'page' : undefined}
+              onClick={() => onSelectTab(t.id)}
+              className={`min-h-9 px-3 sm:px-4 rounded-lg text-sm font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                currentTab === t.id ? 'bg-white text-neutral-950' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              Remove White from Text
+              {t.icon}
+              {t.label}
             </button>
-            <button
-              type="button"
-              onClick={() => onSelectTab('create-text')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                currentTab === 'create-text'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              Create Transparent Text
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectTab('advanced')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                currentTab === 'advanced'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              Photo Background Remover
-            </button>
-          </nav>
-
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => onSelectTab(currentTab === 'white-remover' ? 'create-text' : 'white-remover')}
-              className="px-3.5 py-1.5 text-xs font-medium text-white bg-neutral-800 hover:bg-neutral-700 border border-neutral-700/80 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{currentTab === 'white-remover' ? 'Create Custom Text' : 'Remove White Background'}</span>
-            </button>
-          </div>
-        </div>
+          ))}
+        </nav>
       </div>
     </header>
   );

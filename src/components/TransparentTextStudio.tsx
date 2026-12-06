@@ -1,22 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Download,
-  Copy,
-  Check,
-  RotateCcw,
-  Sparkles,
-  Type,
-  Palette,
-  Layers,
-  FileCode2,
-  AlignHorizontalJustifyCenter,
-  AlignVerticalJustifyCenter,
-  Square,
-  Crosshair,
-  Stamp,
-  Brackets,
-  Ban,
-} from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Download, Copy, Check, RotateCcw, FileCode2, Share2, Plus, X, AlertCircle } from 'lucide-react';
 import {
   TextOptions,
   DEFAULT_TEXT_OPTIONS,
@@ -24,1660 +7,654 @@ import {
   renderTextToCanvas,
   exportTextToSVG,
 } from '../utils/textCanvas';
+import {
+  PRESETS,
+  PRESET_CATEGORIES,
+  FONT_GROUPS,
+  WEIGHT_LABELS,
+  Preset,
+  PresetCategory,
+  PreviewBackdrop,
+  weightsFor,
+  nearestWeight,
+  loadMyStyles,
+  saveMyStyles,
+} from '../utils/presets';
+import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, downloadBlob, slugify } from '../utils/exportImage';
+import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
 
-interface Preset {
-  name: string;
-  backdrop?: PreviewBackdrop;
-  options: Partial<TextOptions>;
-}
-
-type PreviewBackdrop =
-  | 'check-dark'
-  | 'check-light'
-  | 'jet-black'
-  | 'washed-charcoal'
-  | 'concrete-grey';
-
-const GARMENT_SWATCHES: {
-  id: PreviewBackdrop;
-  label: string;
-  shortLabel: string;
-  className: string;
-}[] = [
-  {
-    id: 'check-dark',
-    label: 'Transparent Checkerboard (Dark)',
-    shortLabel: 'Checker Dark',
-    className: 'checkerboard-dark',
-  },
-  {
-    id: 'check-light',
-    label: 'Transparent Checkerboard (Light)',
-    shortLabel: 'Checker Light',
-    className: 'checkerboard-light',
-  },
-  {
-    id: 'jet-black',
-    label: 'Jet Black Cotton',
-    shortLabel: 'Jet Black',
-    className: 'swatch-jet-black',
-  },
-  {
-    id: 'washed-charcoal',
-    label: 'Washed Charcoal',
-    shortLabel: 'Charcoal',
-    className: 'swatch-washed-charcoal',
-  },
-  {
-    id: 'concrete-grey',
-    label: 'Concrete Grey',
-    shortLabel: 'Concrete',
-    className: 'swatch-concrete-grey',
-  },
+const BACKDROPS: { id: PreviewBackdrop; label: string; className: string }[] = [
+  { id: 'check-dark', label: 'Transparent (dark)', className: 'checkerboard-dark' },
+  { id: 'check-light', label: 'Transparent (light)', className: 'checkerboard-light' },
+  { id: 'jet-black', label: 'Black garment', className: 'swatch-jet-black' },
+  { id: 'washed-charcoal', label: 'Charcoal garment', className: 'swatch-washed-charcoal' },
+  { id: 'concrete-grey', label: 'Grey garment', className: 'swatch-concrete-grey' },
 ];
 
-const TONAL_APPAREL_SWATCHES = [
-  { name: 'Pitch Black', hex: '#0A0A0A' },
-  { name: 'Charcoal Ink', hex: '#1C1C1E' },
-  { name: 'Industrial Slate', hex: '#3A3A3C' },
-  { name: 'Raw Concrete', hex: '#8E8E93' },
-  { name: 'Bone White', hex: '#F2F2F7' },
+const INK_COLOURS = ['#F2F2F7', '#0A0A0A', '#8E8E93', '#F3E9D2', '#D4AF37', '#B91C1C', '#1D4ED8', '#F4A63A'];
+
+const FRAMES: { id: TechnicalFrameStyle; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'solid-box', label: 'Box' },
+  { id: 'bracket', label: '[ Bracket ]' },
+  { id: 'crosshairs', label: 'Crosshairs' },
+  { id: 'spec-stamp', label: 'Spec stamp' },
 ];
 
-const FONT_CATEGORIES: {
-  category: string;
-  fonts: { label: string; value: string }[];
-}[] = [
-  {
-    category: 'Industrial & Condensed Sans',
-    fonts: [
-      { label: 'Archivo Black', value: 'Archivo Black' },
-      { label: 'Oswald', value: 'Oswald' },
-      { label: 'Bebas Neue', value: 'Bebas Neue' },
-      { label: 'Anton', value: 'Anton' },
-      { label: 'Barlow Condensed', value: 'Barlow Condensed' },
-      { label: 'Space Grotesk', value: 'Space Grotesk' },
-    ],
-  },
-  {
-    category: 'Brutalist Monospace & Technical',
-    fonts: [
-      { label: 'JetBrains Mono', value: 'JetBrains Mono' },
-      { label: 'Space Mono', value: 'Space Mono' },
-      { label: 'IBM Plex Mono', value: 'IBM Plex Mono' },
-      { label: 'Share Tech Mono', value: 'Share Tech Mono' },
-      { label: 'Roboto Mono', value: 'Roboto Mono' },
-    ],
-  },
-  {
-    category: 'Monumental & Carved Serif',
-    fonts: [
-      { label: 'Cinzel', value: 'Cinzel' },
-      { label: 'Cormorant Garamond', value: 'Cormorant Garamond' },
-      { label: 'Playfair Display', value: 'Playfair Display' },
-      { label: 'Bodoni Moda', value: 'Bodoni Moda' },
-      { label: 'Libre Baskerville', value: 'Libre Baskerville' },
-    ],
-  },
-  {
-    category: 'Studio Essentials',
-    fonts: [
-      { label: 'Montserrat', value: 'Montserrat' },
-      { label: 'Plus Jakarta Sans', value: 'Plus Jakarta Sans' },
-      { label: 'Outfit', value: 'Outfit' },
-    ],
-  },
+type ExportSize = '1' | '2' | '4' | '10in' | '12in';
+const EXPORT_SIZES: { value: ExportSize; label: string }[] = [
+  { value: '1', label: '1×' },
+  { value: '2', label: '2×' },
+  { value: '4', label: '4×' },
+  { value: '10in', label: '10″' },
+  { value: '12in', label: '12″' },
 ];
+/** Biggest export side. Above this phones (Safari especially) fail to make the image. */
+const MAX_EXPORT_PX = 8192;
+const MAX_TEXT = 200;
 
-const FRAME_OPTIONS: {
-  id: TechnicalFrameStyle;
-  label: string;
-  shortLabel: string;
-}[] = [
-  { id: 'none', label: 'None', shortLabel: 'None' },
-  { id: 'solid-box', label: 'Solid Box Border', shortLabel: 'Solid Box' },
-  { id: 'bracket', label: 'Bracket Frame [ TEXT ]', shortLabel: '[ Bracket ]' },
-  { id: 'crosshairs', label: 'Corner Crosshairs', shortLabel: 'Crosshairs' },
-  { id: 'spec-stamp', label: 'Spec Stamp Header/Footer', shortLabel: 'Spec Stamp' },
-];
+const isDark = (hex: string) => {
+  const h = hex.replace('#', '');
+  if (h.length !== 6) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 60;
+};
 
-const PRESETS: Preset[] = [
-  {
-    name: 'Tonal Silicone Black',
-    backdrop: 'jet-black',
-    options: {
-      text: 'CONCRETE ARCHIVE',
-      fontFamily: 'Archivo Black',
-      fontWeight: '700',
-      fontStyle: 'normal',
-      fontSize: 64,
-      orientation: 'horizontal',
-      textTransform: 'uppercase',
-      letterSpacing: 14,
-      fillType: 'solid',
-      fillColor: '#0A0A0A',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: true,
-      frameStyle: 'none',
-      distressAmount: 0,
-      curved: false,
-    },
-  },
-  {
-    name: 'Spine Stack',
-    backdrop: 'washed-charcoal',
-    options: {
-      text: 'DIVISION 01',
-      fontFamily: 'Oswald',
-      fontWeight: '700',
-      fontStyle: 'normal',
-      fontSize: 48,
-      orientation: 'vertical-spine',
-      textTransform: 'uppercase',
-      letterSpacing: 8,
-      lineHeight: 1.05,
-      fillType: 'solid',
-      fillColor: '#F2F2F7',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: true,
-      frameStyle: 'bracket',
-      frameStrokeWidth: 3,
-      framePadding: 24,
-      distressAmount: 18,
-      curved: false,
-    },
-  },
-  {
-    name: 'Brutalist Spec Stamp',
-    backdrop: 'check-dark',
-    options: {
-      text: '01 // CIVIL WAR',
-      fontFamily: 'JetBrains Mono',
-      fontWeight: '800',
-      fontStyle: 'normal',
-      fontSize: 58,
-      orientation: 'horizontal',
-      textTransform: 'uppercase',
-      letterSpacing: 8,
-      fillType: 'solid',
-      fillColor: '#F2F2F7',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: false,
-      frameStyle: 'spec-stamp',
-      frameStrokeWidth: 3,
-      framePadding: 30,
-      specHeaderText: 'ARCHIVE // SPEC 01',
-      specFooterText: 'HEAVYWEIGHT 400GSM · 300DPI',
-      distressAmount: 14,
-      curved: false,
-    },
-  },
-  {
-    name: 'Raw Concrete Bracket',
-    backdrop: 'concrete-grey',
-    options: {
-      text: 'MONOLITH',
-      fontFamily: 'Bebas Neue',
-      fontWeight: '400',
-      fontSize: 92,
-      orientation: 'horizontal',
-      textTransform: 'uppercase',
-      letterSpacing: 22,
-      fillType: 'solid',
-      fillColor: '#1C1C1E',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: false,
-      frameStyle: 'bracket',
-      frameStrokeWidth: 4,
-      framePadding: 28,
-      distressAmount: 42,
-      curved: false,
-    },
-  },
-  {
-    name: 'Monumental Carved',
-    backdrop: 'jet-black',
-    options: {
-      text: 'ATELIER NOIR',
-      fontFamily: 'Cinzel',
-      fontWeight: '700',
-      fontStyle: 'normal',
-      fontSize: 64,
-      orientation: 'horizontal',
-      textTransform: 'uppercase',
-      letterSpacing: 18,
-      fillType: 'solid',
-      fillColor: '#F2F2F7',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: true,
-      frameStyle: 'crosshairs',
-      frameStrokeWidth: 2,
-      framePadding: 34,
-      distressAmount: 0,
-      curved: false,
-    },
-  },
-  {
-    name: 'Editorial Bodoni',
-    backdrop: 'washed-charcoal',
-    options: {
-      text: 'maison brutal',
-      fontFamily: 'Bodoni Moda',
-      fontWeight: '700',
-      fontStyle: 'italic',
-      fontSize: 74,
-      orientation: 'horizontal',
-      textTransform: 'lowercase',
-      letterSpacing: 4,
-      fillType: 'solid',
-      fillColor: '#F2F2F7',
-      hasStroke: false,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: false,
-      frameStyle: 'solid-box',
-      frameStrokeWidth: 2,
-      framePadding: 32,
-      distressAmount: 10,
-      curved: false,
-    },
-  },
-  {
-    name: 'Industrial Outline',
-    backdrop: 'check-dark',
-    options: {
-      text: 'HEAVYWEIGHT',
-      fontFamily: 'Anton',
-      fontWeight: '400',
-      fontStyle: 'normal',
-      fontSize: 82,
-      orientation: 'horizontal',
-      textTransform: 'uppercase',
-      letterSpacing: 10,
-      fillType: 'outline-only',
-      strokeColor: '#F2F2F7',
-      strokeWidth: 3,
-      hasStroke: true,
-      hasShadow: false,
-      has3D: false,
-      siliconeEmboss: false,
-      frameStyle: 'crosshairs',
-      frameStrokeWidth: 2,
-      framePadding: 28,
-      distressAmount: 24,
-      curved: false,
-    },
-  },
-];
+type Tab = 'text' | 'colour' | 'effects';
 
 export function TransparentTextStudio() {
   const [options, setOptions] = useState<TextOptions>(DEFAULT_TEXT_OPTIONS);
+  const [backdrop, setBackdrop] = useState<PreviewBackdrop>('check-dark');
+  const [tab, setTab] = useState<Tab>('text');
+  const [category, setCategory] = useState<PresetCategory>('streetwear');
+  const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [myStyles, setMyStyles] = useState<Preset[]>(() => loadMyStyles());
+  const [exportSize, setExportSize] = useState<ExportSize>('4');
+  const [previewDims, setPreviewDims] = useState({ width: 0, height: 0 });
+  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [svgExported, setSvgExported] = useState(false);
-  const [previewBackdrop, setPreviewBackdrop] =
-    useState<PreviewBackdrop>('check-dark');
-  const [canvasDim, setCanvasDim] = useState({ width: 0, height: 0 });
-  const [activeTab, setActiveTab] = useState<'type' | 'color' | 'effects'>(
-    'type'
+  const [error, setError] = useState<string | null>(null);
+
+  const previewRef = useRef<HTMLCanvasElement | null>(null);
+  const touch = isTouchDevice();
+
+  // Preview is drawn at screen resolution only; full size is made on export.
+  const previewScale = typeof window !== 'undefined' ? Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1))) : 1;
+
+  const set = useCallback(<K extends keyof TextOptions>(key: K, value: TextOptions[K]) => {
+    setOptions((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const draw = useCallback(() => {
+    const rendered = renderTextToCanvas({ ...options, scale: previewScale });
+    const target = previewRef.current;
+    setPreviewDims({ width: rendered.width, height: rendered.height });
+    if (!target) return;
+    target.width = rendered.width;
+    target.height = rendered.height;
+    const ctx = target.getContext('2d');
+    ctx?.clearRect(0, 0, target.width, target.height);
+    ctx?.drawImage(rendered, 0, 0);
+  }, [options, previewScale]);
+
+  // Make sure the chosen font is loaded before drawing (otherwise a fallback font shows)
+  useEffect(() => {
+    let alive = true;
+    draw();
+    const spec = `${options.fontStyle} ${options.fontWeight} 40px "${options.fontFamily}"`;
+    Promise.all([
+      document.fonts?.load(spec),
+      options.frameStyle === 'spec-stamp' ? document.fonts?.load('600 16px "JetBrains Mono"') : null,
+    ])
+      .catch(() => undefined)
+      .then(() => alive && draw());
+    return () => {
+      alive = false;
+    };
+  }, [draw, options.fontFamily, options.fontWeight, options.fontStyle, options.frameStyle]);
+
+  // ---------- Export size ----------
+  const baseW = previewDims.width / previewScale;
+  const baseH = previewDims.height / previewScale;
+  const { exportScale, capped } = useMemo(() => {
+    if (!baseW || !baseH) return { exportScale: 1, capped: false };
+    const wanted = exportSize.endsWith('in') ? (parseInt(exportSize, 10) * 300) / baseW : Number(exportSize);
+    const maxScale = MAX_EXPORT_PX / Math.max(baseW, baseH);
+    return { exportScale: Math.min(wanted, maxScale), capped: wanted > maxScale };
+  }, [exportSize, baseW, baseH]);
+  const exportW = Math.round(baseW * exportScale);
+  const exportH = Math.round(baseH * exportScale);
+
+  const fileBase = slugify(options.text, 'alphastudio');
+
+  const makeBlob = () => canvasToBlob(renderTextToCanvas({ ...options, scale: exportScale }));
+
+  const handleSave = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      // let the "Saving…" state paint before the heavy render
+      await new Promise((r) => setTimeout(r, 30));
+      const canvas = renderTextToCanvas({ ...options, scale: exportScale });
+      const blob = await canvasToBlob(canvas);
+      await saveImage(blob, `${fileBase}-${canvas.width}px.png`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    const ok = await copyImage(makeBlob);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else setError("Copy isn't supported in this browser — use Save instead.");
+  };
+
+  // SVG only matches the PNG for plain styles
+  const svgSupported =
+    !options.curved &&
+    !options.siliconeEmboss &&
+    !options.has3D &&
+    !options.hasOuterStroke &&
+    options.distressAmount === 0;
+
+  const handleSvg = () => {
+    const svg = exportTextToSVG(options);
+    if (svg) downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${fileBase}.svg`);
+  };
+
+  // ---------- Presets ----------
+  const applyPreset = (p: Preset) => {
+    setOptions((prev) => ({
+      ...DEFAULT_TEXT_OPTIONS,
+      ...p.options,
+      text: prev.text,
+      scale: prev.scale,
+    }));
+    if (p.backdrop) setBackdrop(p.backdrop);
+    setActivePreset(p.id);
+  };
+
+  const saveCurrentStyle = () => {
+    const name = window.prompt('Name this style', `My style ${myStyles.length + 1}`);
+    if (!name) return;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { text, scale, ...look } = options;
+    const next = [
+      ...myStyles,
+      { id: `mine-${Date.now()}`, name: name.slice(0, 30), category: 'mine' as const, backdrop, options: look },
+    ];
+    setMyStyles(next);
+    saveMyStyles(next);
+    setCategory('mine');
+  };
+
+  const deleteStyle = (id: string) => {
+    const next = myStyles.filter((s) => s.id !== id);
+    setMyStyles(next);
+    saveMyStyles(next);
+  };
+
+  const shownPresets = category === 'mine' ? myStyles : PRESETS.filter((p) => p.category === category);
+  const backdropClass = BACKDROPS.find((b) => b.id === backdrop)?.className ?? 'checkerboard-dark';
+  const isGarment = !backdrop.startsWith('check');
+  const isVertical = options.orientation === 'vertical-spine';
+
+  const exportBar = (
+    <div className="p-3 border-t border-neutral-800 space-y-2">
+      <div className="flex items-center gap-2">
+        <div className="flex-1">
+          <Segmented<ExportSize> ariaLabel="Export size" value={exportSize} onChange={setExportSize} options={EXPORT_SIZES} />
+        </div>
+        <Button
+          variant="ghost"
+          className="px-3 shrink-0"
+          aria-label="Reset design"
+          title="Reset"
+          onClick={() => {
+            setOptions(DEFAULT_TEXT_OPTIONS);
+            setBackdrop('check-dark');
+            setActivePreset(null);
+          }}
+        >
+          <RotateCcw className="w-4 h-4" />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-neutral-400 font-mono tabular-nums">
+          {exportW}×{exportH}px
+          {exportSize.endsWith('in') && ` · ${parseInt(exportSize, 10)}in wide @300dpi`}
+          {capped && <span className="text-amber-400"> · capped for device</span>}
+        </span>
+        <div className="flex-1" />
+        {svgSupported && (
+          <Button variant="ghost" className="px-3" onClick={handleSvg} title="Editable SVG — needs the fonts installed to open correctly">
+            <FileCode2 className="w-4 h-4" />
+            SVG
+          </Button>
+        )}
+        {canCopyImages() && (
+          <Button variant="secondary" onClick={handleCopy}>
+            {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        )}
+        <Button variant="primary" onClick={handleSave} disabled={busy || !options.text.trim()}>
+          {touch && canShareFiles() ? <Share2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+          {busy ? 'Saving…' : touch && canShareFiles() ? 'Save / Share' : 'Download PNG'}
+        </Button>
+      </div>
+      {error && (
+        <p className="text-sm text-rose-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {error}
+        </p>
+      )}
+    </div>
   );
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  // Redraw canvas whenever options change
-  const updateCanvas = useCallback(() => {
-    const rendered = renderTextToCanvas(options);
-    setCanvasDim({ width: rendered.width, height: rendered.height });
-
-    const target = previewCanvasRef.current;
-    if (target) {
-      target.width = rendered.width;
-      target.height = rendered.height;
-      const ctx = target.getContext('2d');
-      if (ctx) {
-        ctx.clearRect(0, 0, rendered.width, rendered.height);
-        ctx.drawImage(rendered, 0, 0);
-      }
-    }
-  }, [options]);
-
-  // Explicitly ensure the selected Google Font face is loaded before rendering canvas
-  useEffect(() => {
-    let active = true;
-    const fontSpec = `${options.fontStyle} ${options.fontWeight} ${options.fontSize}px "${options.fontFamily}"`;
-
-    if (document.fonts?.load) {
-      Promise.all([
-        document.fonts.load(fontSpec),
-        options.frameStyle === 'spec-stamp'
-          ? document.fonts.load('700 16px "JetBrains Mono"')
-          : Promise.resolve(),
-      ])
-        .then(() => {
-          if (active) updateCanvas();
-        })
-        .catch(() => {
-          if (active) updateCanvas();
-        });
-    }
-
-    updateCanvas();
-    return () => {
-      active = false;
-    };
-  }, [
-    updateCanvas,
-    options.fontFamily,
-    options.fontWeight,
-    options.fontStyle,
-    options.fontSize,
-    options.frameStyle,
-  ]);
-
-  const getSafeFileName = () => {
-    return (
-      options.text
-        .replace(/[^a-zA-Z0-9]/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-|-$/g, '')
-        .substring(0, 28)
-        .toLowerCase() || 'alphastudio-print'
-    );
-  };
-
-  const handleDownloadPNG = () => {
-    const canvas = renderTextToCanvas(options);
-    const link = document.createElement('a');
-    link.download = `${getSafeFileName()}-${options.scale}x-transparent.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-  };
-
-  const handleExportSVG = () => {
-    const svgContent = exportTextToSVG(options);
-    if (!svgContent) return;
-    const blob = new Blob([svgContent], {
-      type: 'image/svg+xml;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.download = `${getSafeFileName()}-vector.svg`;
-    link.href = url;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setSvgExported(true);
-    setTimeout(() => setSvgExported(false), 2000);
-  };
-
-  const handleCopyToClipboard = async () => {
-    try {
-      const canvas = renderTextToCanvas(options);
-      canvas.toBlob(async (blob) => {
-        if (!blob) return;
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': blob }),
-        ]);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2200);
-      }, 'image/png');
-    } catch (err) {
-      console.error('Clipboard copy error', err);
-    }
-  };
-
-  const applyPreset = (preset: Preset) => {
-    setOptions((prev) => ({
-      ...prev,
-      ...preset.options,
-    }));
-    if (preset.backdrop) {
-      setPreviewBackdrop(preset.backdrop);
-    }
-  };
-
-  const activeSwatchMeta =
-    GARMENT_SWATCHES.find((s) => s.id === previewBackdrop) ||
-    GARMENT_SWATCHES[0];
-
-  const isGarmentSwatch =
-    previewBackdrop === 'jet-black' ||
-    previewBackdrop === 'washed-charcoal' ||
-    previewBackdrop === 'concrete-grey';
-
   return (
-    <div className="space-y-6">
-      {/* Quick Apparel Presets Bar */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-3 flex items-center justify-between gap-3 overflow-x-auto">
-        <div className="flex items-center gap-2 text-xs font-semibold text-neutral-400 shrink-0">
-          <Sparkles className="w-4 h-4 text-amber-400" />
-          <span className="whitespace-nowrap">Print Presets:</span>
-        </div>
-        <div className="flex items-center gap-2 overflow-x-auto py-0.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p.name}
-              type="button"
-              onClick={() => applyPreset(p)}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 transition-colors whitespace-nowrap shrink-0 border border-neutral-700/60 cursor-pointer"
-            >
-              {p.name}
-            </button>
-          ))}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+      {/* ---------- Preview (top on mobile, sticky right column on desktop) ---------- */}
+      <div className="lg:col-span-7 lg:order-2 sticky top-14 lg:top-20 z-20">
+        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl shadow-black/40">
+          <div
+            className={`relative flex items-center justify-center p-4 sm:p-8 h-[32vh] min-h-[180px] lg:h-auto lg:min-h-[420px] ${backdropClass}`}
+          >
+            <canvas
+              ref={previewRef}
+              aria-label="Preview of your design"
+              className="block max-w-full max-h-full lg:max-h-[520px] w-auto h-auto select-none"
+            />
+            {isGarment && (
+              <span className="absolute bottom-2 right-2 text-[11px] text-neutral-300 bg-neutral-950/75 px-2 py-0.5 rounded pointer-events-none">
+                Preview only · export is transparent
+              </span>
+            )}
+            <div className="absolute top-2 right-2 flex gap-1.5" role="group" aria-label="Preview background">
+              {BACKDROPS.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  aria-label={b.label}
+                  title={b.label}
+                  aria-pressed={backdrop === b.id}
+                  onClick={() => setBackdrop(b.id)}
+                  className={`w-7 h-7 rounded-full border cursor-pointer ${b.className} ${
+                    backdrop === b.id ? 'ring-2 ring-indigo-400 border-white' : 'border-neutral-600'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="hidden lg:block">{exportBar}</div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Controls Column */}
-        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl">
-          {/* Subtabs for controls */}
-          <div className="flex border-b border-neutral-800 bg-neutral-950/60 p-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('type')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'type'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Type className="w-3.5 h-3.5" />
-              <span>Typography</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('color')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'color'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Color & Fill</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('effects')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'effects'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Effects & 3D</span>
-            </button>
+      {/* Export bar sits under the sticky preview on phones */}
+      <div className="lg:hidden bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden">{exportBar}</div>
+
+      {/* ---------- Controls ---------- */}
+      <div className="lg:col-span-5 lg:order-1 space-y-4">
+        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-3">
+          <label htmlFor="text-input" className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+            Your text
+          </label>
+          <textarea
+            id="text-input"
+            rows={2}
+            maxLength={MAX_TEXT}
+            value={options.text}
+            onChange={(e) => set('text', e.target.value)}
+            placeholder="Type your text…"
+            className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-3 text-base text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-indigo-500 resize-y"
+          />
+        </div>
+
+        {/* Presets */}
+        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Styles</h3>
+          <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar" role="tablist" aria-label="Style categories">
+            {PRESET_CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={category === c.id}
+                onClick={() => setCategory(c.id)}
+                className={`shrink-0 min-h-10 px-4 rounded-full text-sm font-semibold border cursor-pointer transition-colors ${
+                  category === c.id
+                    ? 'bg-white text-neutral-950 border-white'
+                    : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-600'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
           </div>
 
-          <div className="p-5 space-y-5 max-h-[760px] overflow-y-auto">
-            {/* Primary Text Content Input */}
-            <div>
-              <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                Text Content
-              </label>
-              <textarea
-                rows={2}
-                value={options.text}
-                onChange={(e) =>
-                  setOptions((prev) => ({ ...prev, text: e.target.value }))
-                }
-                placeholder="Enter lettering for transparent print graphic..."
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-indigo-500 font-medium resize-y"
-              />
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-2">
+            {shownPresets.map((p) => {
+              const bd = BACKDROPS.find((b) => b.id === p.backdrop)?.className ?? 'checkerboard-dark';
+              const o = { ...DEFAULT_TEXT_OPTIONS, ...p.options };
+              return (
+                <div key={p.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => applyPreset(p)}
+                    aria-pressed={activePreset === p.id}
+                    className={`w-full h-20 rounded-xl border overflow-hidden flex items-center justify-center px-2 cursor-pointer ${bd} ${
+                      activePreset === p.id ? 'ring-2 ring-indigo-400 border-transparent' : 'border-neutral-800 hover:border-neutral-500'
+                    }`}
+                  >
+                    <span
+                      className="truncate text-xl leading-tight"
+                      style={{
+                        fontFamily: `"${o.fontFamily}"`,
+                        fontWeight: Number(o.fontWeight),
+                        fontStyle: o.fontStyle,
+                        letterSpacing: `${Math.min(o.letterSpacing, 12) / 6}px`,
+                        textTransform: o.textTransform === 'none' ? 'none' : o.textTransform,
+                        color: o.fillType === 'outline-only' ? 'transparent' : o.fillType === 'gradient-linear' ? o.gradientStart : o.fillColor,
+                        WebkitTextStroke:
+                          o.fillType === 'outline-only' || o.hasStroke
+                            ? `1px ${o.strokeColor}`
+                            : isDark(o.fillColor) && !(p.backdrop ?? '').includes('grey')
+                            ? '1px #6b6b70'
+                            : undefined,
+                        textShadow: o.hasShadow ? `2px 2px 0 ${o.shadowColor}` : undefined,
+                      }}
+                    >
+                      {p.name}
+                    </span>
+                  </button>
+                  {category === 'mine' && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${p.name}`}
+                      onClick={() => deleteStyle(p.id)}
+                      className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-neutral-800 border border-neutral-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {category === 'mine' && (
+              <button
+                type="button"
+                onClick={saveCurrentStyle}
+                className="h-20 rounded-xl border border-dashed border-neutral-700 hover:border-neutral-500 text-sm text-neutral-300 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Save current
+              </button>
+            )}
+          </div>
+          {category === 'mine' && myStyles.length === 0 && (
+            <p className="text-xs text-neutral-500">Save the look you've built to reuse it. Styles are kept on this device.</p>
+          )}
+        </div>
 
-            {/* TAB 1: Typography */}
-            {activeTab === 'type' && (
-              <div className="space-y-4">
-                {/* Curated Categorized Font Family Dropdown */}
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                    Font Family
+        {/* Fine-tune */}
+        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-5">
+          <Segmented<Tab>
+            ariaLabel="Settings"
+            value={tab}
+            onChange={setTab}
+            size="lg"
+            options={[
+              { value: 'text', label: 'Text' },
+              { value: 'colour', label: 'Colour' },
+              { value: 'effects', label: 'Effects' },
+            ]}
+          />
+
+          {tab === 'text' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label htmlFor="font-select" className="block text-[13px] text-neutral-300 mb-1">
+                    Font
                   </label>
                   <select
+                    id="font-select"
                     value={options.fontFamily}
-                    onChange={(e) =>
-                      setOptions((prev) => ({
-                        ...prev,
-                        fontFamily: e.target.value,
-                      }))
-                    }
-                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:border-indigo-500 font-medium"
+                    onChange={(e) => {
+                      const f = e.target.value;
+                      setOptions((prev) => ({ ...prev, fontFamily: f, fontWeight: nearestWeight(f, prev.fontWeight) }));
+                    }}
+                    className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm text-neutral-100 focus:outline-none focus:border-indigo-500"
                   >
-                    {FONT_CATEGORIES.map((group) => (
-                      <optgroup
-                        key={group.category}
-                        label={group.category}
-                        className="bg-neutral-950 text-neutral-400 font-semibold"
-                      >
-                        {group.fonts.map((f) => (
-                          <option
-                            key={f.value}
-                            value={f.value}
-                            className="bg-neutral-900 text-neutral-100"
-                          >
-                            {f.label}
+                    {FONT_GROUPS.map((g) => (
+                      <optgroup key={g.label} label={g.label}>
+                        {g.fonts.map((f) => (
+                          <option key={f.name} value={f.name}>
+                            {f.name}
                           </option>
                         ))}
                       </optgroup>
                     ))}
                   </select>
                 </div>
-
-                {/* Orientation Toggle: Horizontal | Vertical Spine Stack */}
                 <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                    Apparel Orientation
+                  <label htmlFor="weight-select" className="block text-[13px] text-neutral-300 mb-1">
+                    Weight
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-neutral-950 border border-neutral-800 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          orientation: 'horizontal',
-                        }))
-                      }
-                      className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                        options.orientation === 'horizontal'
-                          ? 'bg-neutral-800 text-white shadow-sm'
-                          : 'text-neutral-400 hover:text-neutral-200'
-                      }`}
-                    >
-                      <AlignHorizontalJustifyCenter className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                      <span>Horizontal</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          orientation: 'vertical-spine',
-                          curved: false,
-                        }))
-                      }
-                      className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                        options.orientation === 'vertical-spine'
-                          ? 'bg-neutral-800 text-white shadow-sm'
-                          : 'text-neutral-400 hover:text-neutral-200'
-                      }`}
-                    >
-                      <AlignVerticalJustifyCenter className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>Vertical Spine Stack</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Text Transform Toggle: UPPERCASE | lowercase | Normal */}
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                    Text Transform
-                  </label>
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-neutral-950 border border-neutral-800 rounded-xl">
-                    {(
-                      [
-                        { id: 'uppercase', label: 'UPPERCASE' },
-                        { id: 'lowercase', label: 'lowercase' },
-                        { id: 'none', label: 'Normal' },
-                      ] as const
-                    ).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            textTransform: t.id,
-                          }))
-                        }
-                        className={`py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                          options.textTransform === t.id
-                            ? 'bg-neutral-800 text-white shadow-sm'
-                            : 'text-neutral-400 hover:text-neutral-200'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Font Size & Weight */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="text-xs font-medium text-neutral-400">
-                        Size
-                      </label>
-                      <span className="text-xs font-mono tabular-nums text-neutral-300">
-                        {options.fontSize}px
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={18}
-                      max={180}
-                      value={options.fontSize}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          fontSize: parseInt(e.target.value, 10),
-                        }))
-                      }
-                      className="w-full accent-indigo-500 cursor-pointer"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-neutral-400 block mb-1">
-                      Weight
-                    </label>
-                    <select
-                      value={String(options.fontWeight)}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          fontWeight: e.target.value,
-                        }))
-                      }
-                      className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none"
-                    >
-                      <option value="400">Regular (400)</option>
-                      <option value="600">Semi-Bold (600)</option>
-                      <option value="700">Bold (700)</option>
-                      <option value="800">Extra Bold (800)</option>
-                      <option value="900">Black (900)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Letter Spacing (Expanded up to 40px) & Line Height */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                      <span>
-                        {options.orientation === 'vertical-spine'
-                          ? 'Stack Tracking'
-                          : 'Letter Spacing'}
-                      </span>
-                      <span className="font-mono tabular-nums text-neutral-300">
-                        {options.letterSpacing}px
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-4}
-                      max={40}
-                      value={options.letterSpacing}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          letterSpacing: parseInt(e.target.value, 10),
-                        }))
-                      }
-                      className="w-full accent-indigo-500 cursor-pointer"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                      <span>Line Spacing</span>
-                      <span className="font-mono tabular-nums text-neutral-300">
-                        {options.lineHeight.toFixed(2)}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.8}
-                      max={2.0}
-                      step={0.05}
-                      value={options.lineHeight}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          lineHeight: parseFloat(e.target.value),
-                        }))
-                      }
-                      className="w-full accent-indigo-500 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {/* Text Alignment & Style */}
-                <div className="flex items-center gap-3 pt-1">
-                  <div className="flex bg-neutral-950 border border-neutral-800 rounded-lg p-1 flex-1">
-                    {(['left', 'center', 'right'] as const).map((align) => (
-                      <button
-                        key={align}
-                        type="button"
-                        disabled={options.orientation === 'vertical-spine'}
-                        onClick={() =>
-                          setOptions((prev) => ({ ...prev, textAlign: align }))
-                        }
-                        className={`flex-1 capitalize py-1 text-xs font-medium rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                          options.textAlign === align
-                            ? 'bg-neutral-800 text-white'
-                            : 'text-neutral-400 hover:text-neutral-200'
-                        }`}
-                      >
-                        {align}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setOptions((prev) => ({
-                        ...prev,
-                        fontStyle:
-                          prev.fontStyle === 'italic' ? 'normal' : 'italic',
-                      }))
-                    }
-                    className={`px-3 py-1.5 border border-neutral-800 rounded-lg text-xs font-medium italic transition-colors cursor-pointer whitespace-nowrap ${
-                      options.fontStyle === 'italic'
-                        ? 'bg-indigo-600 text-white border-indigo-500'
-                        : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200'
-                    }`}
+                  <select
+                    id="weight-select"
+                    value={String(options.fontWeight)}
+                    disabled={weightsFor(options.fontFamily).length < 2}
+                    onChange={(e) => set('fontWeight', e.target.value)}
+                    className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-2 text-sm text-neutral-100 disabled:opacity-50"
                   >
-                    Italic
-                  </button>
-                </div>
-
-                {/* Canvas Padding / Breathing Room */}
-                <div className="pt-2 border-t border-neutral-800/80">
-                  <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                    <span>Canvas Padding & Margin</span>
-                    <span className="font-mono tabular-nums text-neutral-300">
-                      {options.padding}px
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={20}
-                    max={120}
-                    value={options.padding}
-                    onChange={(e) =>
-                      setOptions((prev) => ({
-                        ...prev,
-                        padding: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="w-full accent-indigo-500 cursor-pointer"
-                  />
-                  <span className="text-[11px] text-neutral-500 mt-1 block">
-                    Expands transparent print-safe margin around lettering, frames, and bevels
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: Color & Fill */}
-            {activeTab === 'color' && (
-              <div className="space-y-4">
-                {/* Tonal Apparel Color Presets */}
-                <div className="bg-neutral-950 p-3.5 rounded-xl border border-neutral-800 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-neutral-200">
-                      Tonal Streetwear Ink Presets
-                    </label>
-                    <span className="text-[11px] text-neutral-500 font-mono">
-                      1-Click Print Ink
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-5 gap-2">
-                    {TONAL_APPAREL_SWATCHES.map((swatch) => {
-                      const isActive =
-                        options.fillType === 'solid' &&
-                        options.fillColor.toUpperCase() ===
-                          swatch.hex.toUpperCase();
-                      return (
-                        <button
-                          key={swatch.hex}
-                          type="button"
-                          onClick={() =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              fillType: 'solid',
-                              fillColor: swatch.hex,
-                            }))
-                          }
-                          title={`${swatch.name} (${swatch.hex})`}
-                          className={`group flex flex-col items-center gap-1.5 p-1.5 rounded-lg border transition-all cursor-pointer ${
-                            isActive
-                              ? 'bg-neutral-800 border-indigo-500 ring-1 ring-indigo-500/40'
-                              : 'bg-neutral-900/70 border-neutral-800 hover:border-neutral-600'
-                          }`}
-                        >
-                          <span
-                            className="w-full h-7 rounded-md border border-neutral-700/80 shadow-inner block"
-                            style={{ backgroundColor: swatch.hex }}
-                          />
-                          <span className="text-[10px] font-medium text-neutral-300 leading-tight text-center truncate w-full">
-                            {swatch.name.split(' ')[0]}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-0.5">
-                    <span>
-                      {TONAL_APPAREL_SWATCHES.find(
-                        (s) =>
-                          s.hex.toUpperCase() ===
-                          options.fillColor.toUpperCase()
-                      )?.name || 'Custom Ink'}
-                    </span>
-                    <span className="font-mono text-neutral-400">
-                      {options.fillColor.toUpperCase()}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                    Fill Style
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: 'solid', label: 'Solid Color' },
-                      { id: 'gradient-linear', label: 'Linear Gradient' },
-                      { id: 'outline-only', label: 'Outline Only' },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            fillType: m.id as TextOptions['fillType'],
-                            hasStroke:
-                              m.id === 'outline-only' ? true : prev.hasStroke,
-                          }))
-                        }
-                        className={`text-xs py-2 px-2 rounded-lg font-medium border text-center transition-all whitespace-nowrap cursor-pointer ${
-                          options.fillType === m.id
-                            ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
-                            : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
+                    {weightsFor(options.fontFamily).map((w) => (
+                      <option key={w} value={w}>
+                        {WEIGHT_LABELS[w] ?? w}
+                      </option>
                     ))}
-                  </div>
-                </div>
-
-                {options.fillType === 'solid' && (
-                  <div>
-                    <label className="text-xs font-medium text-neutral-400 block mb-1">
-                      Custom Ink Color
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={options.fillColor}
-                        onChange={(e) =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            fillColor: e.target.value,
-                          }))
-                        }
-                        className="w-10 h-9 rounded-lg bg-transparent cursor-pointer border border-neutral-800"
-                      />
-                      <input
-                        type="text"
-                        value={options.fillColor}
-                        onChange={(e) =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            fillColor: e.target.value,
-                          }))
-                        }
-                        className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs font-mono text-neutral-200"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {options.fillType === 'gradient-linear' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs font-medium text-neutral-400 block mb-1">
-                          Start Color
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={options.gradientStart}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                gradientStart: e.target.value,
-                              }))
-                            }
-                            className="w-9 h-8 rounded-lg cursor-pointer bg-transparent border border-neutral-800"
-                          />
-                          <span className="text-xs font-mono text-neutral-300">
-                            {options.gradientStart}
-                          </span>
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-neutral-400 block mb-1">
-                          End Color
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={options.gradientEnd}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                gradientEnd: e.target.value,
-                              }))
-                            }
-                            className="w-9 h-8 rounded-lg cursor-pointer bg-transparent border border-neutral-800"
-                          />
-                          <span className="text-xs font-mono text-neutral-300">
-                            {options.gradientEnd}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                        <span>Gradient Angle</span>
-                        <span className="font-mono tabular-nums">
-                          {options.gradientAngle}°
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={360}
-                        value={options.gradientAngle}
-                        onChange={(e) =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            gradientAngle: parseInt(e.target.value, 10),
-                          }))
-                        }
-                        className="w-full accent-indigo-500 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Stroke / Outline options */}
-                <div className="pt-3 border-t border-neutral-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-neutral-300">
-                      Outline / Stroke Border
-                    </label>
-                    <input
-                      type="checkbox"
-                      checked={options.hasStroke}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          hasStroke: e.target.checked,
-                        }))
-                      }
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer"
-                    />
-                  </div>
-
-                  {options.hasStroke && (
-                    <div className="grid grid-cols-2 gap-3 bg-neutral-950 p-3 rounded-xl border border-neutral-800/80">
-                      <div>
-                        <label className="text-xs font-medium text-neutral-400 block mb-1">
-                          Stroke Color
-                        </label>
-                        <input
-                          type="color"
-                          value={options.strokeColor}
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              strokeColor: e.target.value,
-                            }))
-                          }
-                          className="w-full h-8 rounded-lg cursor-pointer bg-transparent border border-neutral-800"
-                        />
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                          <span>Width</span>
-                          <span className="font-mono tabular-nums">
-                            {options.strokeWidth}px
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={20}
-                          value={options.strokeWidth}
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              strokeWidth: parseInt(e.target.value, 10),
-                            }))
-                          }
-                          className="w-full accent-indigo-500 mt-1 cursor-pointer"
-                        />
-                      </div>
-                    </div>
-                  )}
+                  </select>
                 </div>
               </div>
-            )}
 
-            {/* TAB 3: Effects & 3D */}
-            {activeTab === 'effects' && (
-              <div className="space-y-4">
-                {/* 1. Industrial Borders, Stamps & Technical Framing */}
-                <div className="space-y-3 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div>
-                    <span className="text-xs font-bold text-neutral-200 block">
-                      Technical Frame / Stamp
-                    </span>
-                    <span className="text-[11px] text-neutral-400">
-                      Architectural borders, brackets, registration marks & garment specs
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {FRAME_OPTIONS.map((f) => {
-                      const active = options.frameStyle === f.id;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              frameStyle: f.id,
-                              curved: f.id !== 'none' ? false : prev.curved,
-                            }))
-                          }
-                          title={f.label}
-                          className={`py-2 px-2 rounded-lg text-[11px] font-semibold border transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                            active
-                              ? 'bg-indigo-600/20 border-indigo-500 text-indigo-200'
-                              : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                          }`}
-                        >
-                          {f.id === 'none' && <Ban className="w-3 h-3 shrink-0" />}
-                          {f.id === 'solid-box' && (
-                            <Square className="w-3 h-3 shrink-0" />
-                          )}
-                          {f.id === 'bracket' && (
-                            <Brackets className="w-3 h-3 shrink-0" />
-                          )}
-                          {f.id === 'crosshairs' && (
-                            <Crosshair className="w-3 h-3 shrink-0" />
-                          )}
-                          {f.id === 'spec-stamp' && (
-                            <Stamp className="w-3 h-3 shrink-0" />
-                          )}
-                          <span className="truncate">{f.shortLabel}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {options.frameStyle !== 'none' && (
-                    <div className="space-y-3 pt-2 border-t border-neutral-800/80">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <div className="flex justify-between text-xs text-neutral-400 mb-1">
-                            <span>Frame Stroke</span>
-                            <span className="font-mono tabular-nums text-neutral-300">
-                              {options.frameStrokeWidth}px
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={1}
-                            max={10}
-                            value={options.frameStrokeWidth}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                frameStrokeWidth: parseInt(e.target.value, 10),
-                              }))
-                            }
-                            className="w-full accent-indigo-500 cursor-pointer"
-                          />
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-xs text-neutral-400 mb-1">
-                            <span>Inner Padding</span>
-                            <span className="font-mono tabular-nums text-neutral-300">
-                              {options.framePadding}px
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={8}
-                            max={80}
-                            value={options.framePadding}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                framePadding: parseInt(e.target.value, 10),
-                              }))
-                            }
-                            className="w-full accent-indigo-500 cursor-pointer"
-                          />
-                        </div>
-                      </div>
-
-                      {options.frameStyle === 'spec-stamp' && (
-                        <div className="grid grid-cols-1 gap-2 pt-1">
-                          <div>
-                            <label className="text-[11px] font-medium text-neutral-400 block mb-1">
-                              Spec Stamp Header
-                            </label>
-                            <input
-                              type="text"
-                              value={options.specHeaderText}
-                              onChange={(e) =>
-                                setOptions((prev) => ({
-                                  ...prev,
-                                  specHeaderText: e.target.value,
-                                }))
-                              }
-                              className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-neutral-200 focus:outline-none focus:border-indigo-500"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[11px] font-medium text-neutral-400 block mb-1">
-                              Spec Stamp Footer
-                            </label>
-                            <input
-                              type="text"
-                              value={options.specFooterText}
-                              onChange={(e) =>
-                                setOptions((prev) => ({
-                                  ...prev,
-                                  specFooterText: e.target.value,
-                                }))
-                              }
-                              className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-neutral-200 focus:outline-none focus:border-indigo-500"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* 2. 3D Silicone / Emboss Preview Toggle */}
-                <div className="space-y-2 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <span className="text-xs font-bold text-neutral-200 block">
-                        3D Silicone / Emboss Preview
-                      </span>
-                      <span className="text-[11px] text-neutral-400">
-                        Simulates raised high-density tonal ink bevels & specular rim
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={options.siliconeEmboss}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          siliconeEmboss: e.target.checked,
-                        }))
-                      }
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer shrink-0"
-                    />
-                  </div>
-                </div>
-
-                {/* 3. Distress / Concrete Grain Texture Slider */}
-                <div className="space-y-2.5 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-neutral-200 block">
-                        Distress / Concrete Grain Texture
-                      </span>
-                      <span className="text-[11px] text-neutral-400">
-                        Transparent weathered plastisol & concrete micro-pitting mask
-                      </span>
-                    </div>
-                    <span className="text-xs font-mono tabular-nums text-indigo-400 font-semibold">
-                      {options.distressAmount}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={options.distressAmount}
-                    onChange={(e) =>
-                      setOptions((prev) => ({
-                        ...prev,
-                        distressAmount: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="w-full accent-indigo-500 cursor-pointer"
-                  />
-                </div>
-
-                {/* 4. Drop Shadow & Glow */}
-                <div className="space-y-3 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-neutral-200 block">
-                        Drop Shadow / Glow
-                      </span>
-                      <span className="text-[11px] text-neutral-400">
-                        Adds soft ambient depth or studio halo
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={options.hasShadow}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          hasShadow: e.target.checked,
-                        }))
-                      }
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer"
-                    />
-                  </div>
-
-                  {options.hasShadow && (
-                    <div className="space-y-3 pt-2">
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs text-neutral-400 w-24">
-                          Shadow Color
-                        </label>
-                        <input
-                          type="color"
-                          value={
-                            options.shadowColor.startsWith('#')
-                              ? options.shadowColor
-                              : '#000000'
-                          }
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              shadowColor: e.target.value,
-                            }))
-                          }
-                          className="w-8 h-7 rounded cursor-pointer bg-transparent border border-neutral-800"
-                        />
-                        <span className="text-xs font-mono text-neutral-400">
-                          {options.shadowColor}
-                        </span>
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-xs text-neutral-400 mb-1">
-                          <span>Blur Radius</span>
-                          <span className="font-mono tabular-nums">
-                            {options.shadowBlur}px
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={50}
-                          value={options.shadowBlur}
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              shadowBlur: parseInt(e.target.value, 10),
-                            }))
-                          }
-                          className="w-full accent-indigo-500 cursor-pointer"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <span className="text-xs text-neutral-400 block mb-1">
-                            Offset X: {options.shadowOffsetX}px
-                          </span>
-                          <input
-                            type="range"
-                            min={-30}
-                            max={30}
-                            value={options.shadowOffsetX}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                shadowOffsetX: parseInt(e.target.value, 10),
-                              }))
-                            }
-                            className="w-full accent-indigo-500 cursor-pointer"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-xs text-neutral-400 block mb-1">
-                            Offset Y: {options.shadowOffsetY}px
-                          </span>
-                          <input
-                            type="range"
-                            min={-30}
-                            max={30}
-                            value={options.shadowOffsetY}
-                            onChange={(e) =>
-                              setOptions((prev) => ({
-                                ...prev,
-                                shadowOffsetY: parseInt(e.target.value, 10),
-                              }))
-                            }
-                            className="w-full accent-indigo-500 cursor-pointer"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 5. 3D Extruded Depth */}
-                <div className="space-y-3 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-neutral-200 block">
-                        3D Extrusion Shadow
-                      </span>
-                      <span className="text-[11px] text-neutral-400">
-                        Solid extruded block depth behind typography
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={options.has3D}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          has3D: e.target.checked,
-                        }))
-                      }
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer"
-                    />
-                  </div>
-
-                  {options.has3D && (
-                    <div className="grid grid-cols-2 gap-3 pt-2">
-                      <div>
-                        <span className="text-xs text-neutral-400 block mb-1">
-                          Depth: {options.depth3D}px
-                        </span>
-                        <input
-                          type="range"
-                          min={1}
-                          max={20}
-                          value={options.depth3D}
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              depth3D: parseInt(e.target.value, 10),
-                            }))
-                          }
-                          className="w-full accent-indigo-500 cursor-pointer"
-                        />
-                      </div>
-                      <div>
-                        <span className="text-xs text-neutral-400 block mb-1">
-                          3D Color
-                        </span>
-                        <input
-                          type="color"
-                          value={options.color3D}
-                          onChange={(e) =>
-                            setOptions((prev) => ({
-                              ...prev,
-                              color3D: e.target.value,
-                            }))
-                          }
-                          className="w-full h-8 rounded cursor-pointer bg-transparent border border-neutral-800"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 6. Curved / Arc Text */}
-                <div className="space-y-3 bg-neutral-950 p-3.5 rounded-xl border border-neutral-800">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-neutral-200 block">
-                        Curved Arc Path
-                      </span>
-                      <span className="text-[11px] text-neutral-400">
-                        {options.orientation === 'vertical-spine'
-                          ? 'Switch to Horizontal orientation to bend text'
-                          : 'Bend text into a collegiate or crest arc'}
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      disabled={options.orientation === 'vertical-spine'}
-                      checked={options.curved}
-                      onChange={(e) =>
-                        setOptions((prev) => ({
-                          ...prev,
-                          curved: e.target.checked,
-                          frameStyle: e.target.checked
-                            ? 'none'
-                            : prev.frameStyle,
-                        }))
-                      }
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer disabled:opacity-40"
-                    />
-                  </div>
-
-                  {options.curved && options.orientation === 'horizontal' && (
-                    <div className="pt-2">
-                      <div className="flex justify-between text-xs text-neutral-400 mb-1">
-                        <span>Arc Angle</span>
-                        <span className="font-mono tabular-nums">
-                          {options.curveAngle}°
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-160}
-                        max={160}
-                        value={options.curveAngle}
-                        onChange={(e) =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            curveAngle: parseInt(e.target.value, 10),
-                          }))
-                        }
-                        className="w-full accent-indigo-500 cursor-pointer"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Resolution Selector */}
-            <div className="pt-3 border-t border-neutral-800">
-              <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                PNG Output Resolution
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { scale: 1, label: '1x Standard' },
-                  { scale: 2, label: '2x Retina HD' },
-                  { scale: 4, label: '4x Ultra Print' },
-                ].map((r) => (
-                  <button
-                    key={r.scale}
-                    type="button"
-                    onClick={() =>
-                      setOptions((prev) => ({ ...prev, scale: r.scale }))
-                    }
-                    className={`py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
-                      options.scale === r.scale
-                        ? 'bg-indigo-600 text-white border-indigo-500'
-                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Preview & Export Column */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
-            {/* Preview Toolbar with Garment Swatch Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-neutral-800 bg-neutral-950/70 text-xs">
-              <div className="flex items-center gap-2 text-neutral-300 font-medium">
-                <span className="font-semibold text-white">Print Preview</span>
-                <span className="text-neutral-600">·</span>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {canvasDim.width} × {canvasDim.height} px
-                </span>
-                <span className="text-neutral-600 hidden sm:inline">·</span>
-                <span className="text-neutral-400 hidden sm:inline">
-                  {activeSwatchMeta.label}
-                </span>
-              </div>
-
-              {/* Preview Garment Swatch Toggles */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-neutral-500 text-[11px] mr-1 hidden xl:inline whitespace-nowrap">
-                  Garment Swatch:
-                </span>
-                {GARMENT_SWATCHES.map((sw) => {
-                  const selected = previewBackdrop === sw.id;
-                  return (
-                    <button
-                      key={sw.id}
-                      type="button"
-                      title={sw.label}
-                      onClick={() => setPreviewBackdrop(sw.id)}
-                      className={`h-6 px-2 rounded-md border text-[11px] font-medium transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                        selected
-                          ? 'ring-2 ring-indigo-500 border-white/80 bg-neutral-800 text-white'
-                          : 'border-neutral-700/80 bg-neutral-900/90 text-neutral-400 hover:text-neutral-200 hover:border-neutral-600'
-                      }`}
-                    >
-                      <span
-                        className={`w-3 h-3 rounded-sm border border-neutral-600/80 shrink-0 ${sw.className}`}
-                      />
-                      <span className="hidden md:inline">{sw.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Canvas Display Viewport */}
-            <div
-              ref={containerRef}
-              className={`relative p-8 min-h-[420px] max-h-[600px] flex items-center justify-center overflow-auto transition-colors ${activeSwatchMeta.className}`}
-            >
-              <canvas
-                ref={previewCanvasRef}
-                className="max-w-full max-h-[520px] w-auto h-auto select-none"
+              <Slider label="Size" value={options.fontSize} min={18} max={180} unit="px" onChange={(v) => set('fontSize', v)} />
+              <Slider
+                label={isVertical ? 'Stack spacing' : 'Letter spacing'}
+                value={options.letterSpacing}
+                min={-4}
+                max={40}
+                unit="px"
+                onChange={(v) => set('letterSpacing', v)}
+                hint={options.letterSpacing === 0 ? undefined : 'Set to 0 for joined-up script fonts'}
               />
-              {isGarmentSwatch && (
-                <div className="absolute bottom-3 right-3 text-[11px] font-mono text-neutral-400 bg-neutral-950/75 px-2.5 py-1 rounded-md border border-neutral-800/80 pointer-events-none">
-                  Garment preview only · Export stays 100% transparent
-                </div>
+              <Slider label="Line spacing" value={options.lineHeight} min={0.8} max={2} step={0.05} onChange={(v) => set('lineHeight', v)} />
+
+              <Segmented
+                ariaLabel="Letter case"
+                value={options.textTransform}
+                onChange={(v) => set('textTransform', v)}
+                options={[
+                  { value: 'uppercase', label: 'ABC' },
+                  { value: 'lowercase', label: 'abc' },
+                  { value: 'none', label: 'As typed' },
+                ]}
+              />
+              <Segmented
+                ariaLabel="Layout"
+                value={options.orientation}
+                onChange={(v) => setOptions((p) => ({ ...p, orientation: v, curved: v === 'vertical-spine' ? false : p.curved }))}
+                options={[
+                  { value: 'horizontal', label: 'Horizontal' },
+                  { value: 'vertical-spine', label: 'Vertical stack' },
+                ]}
+              />
+              {!isVertical && (
+                <Segmented
+                  ariaLabel="Alignment"
+                  value={options.textAlign}
+                  onChange={(v) => set('textAlign', v)}
+                  options={[
+                    { value: 'left', label: 'Left' },
+                    { value: 'center', label: 'Centre' },
+                    { value: 'right', label: 'Right' },
+                  ]}
+                />
               )}
+              <Toggle label="Italic" checked={options.fontStyle === 'italic'} onChange={(v) => set('fontStyle', v ? 'italic' : 'normal')} />
+              <Slider label="Margin" value={options.padding} min={20} max={120} unit="px" onChange={(v) => set('padding', v)} hint="Transparent space around the design" />
             </div>
+          )}
 
-            {/* Print-House Action Bar */}
-            <div className="p-4 bg-neutral-950 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOptions(DEFAULT_TEXT_OPTIONS);
-                    setPreviewBackdrop('check-dark');
-                  }}
-                  className="px-3 py-2 text-xs font-semibold text-neutral-400 hover:text-neutral-200 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset</span>
-                </button>
+          {tab === 'colour' && (
+            <div className="space-y-5">
+              <Segmented
+                ariaLabel="Fill"
+                value={options.fillType === 'gradient-radial' ? 'gradient-linear' : options.fillType}
+                onChange={(v) => setOptions((p) => ({ ...p, fillType: v, hasStroke: v === 'outline-only' ? true : p.hasStroke }))}
+                options={[
+                  { value: 'solid', label: 'Solid' },
+                  { value: 'gradient-linear', label: 'Gradient' },
+                  { value: 'outline-only', label: 'Outline' },
+                ]}
+              />
+              {options.fillType === 'solid' && (
+                <Panel title="Colour">
+                  <Swatches label="Text colour" value={options.fillColor} colors={INK_COLOURS} onChange={(c) => set('fillColor', c)} />
+                </Panel>
+              )}
+              {options.fillType.startsWith('gradient') && (
+                <>
+                  <Panel title="From">
+                    <Swatches label="Gradient start" value={options.gradientStart} colors={INK_COLOURS} onChange={(c) => set('gradientStart', c)} />
+                  </Panel>
+                  <Panel title="To">
+                    <Swatches label="Gradient end" value={options.gradientEnd} colors={INK_COLOURS} onChange={(c) => set('gradientEnd', c)} />
+                  </Panel>
+                  <Slider label="Angle" value={options.gradientAngle} min={0} max={360} unit="°" onChange={(v) => set('gradientAngle', v)} />
+                </>
+              )}
 
-                <button
-                  type="button"
-                  onClick={handleCopyToClipboard}
-                  className="px-3.5 py-2 text-xs font-semibold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/80 rounded-xl transition-all flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-neutral-400" />
-                      <span>Copy PNG</span>
-                    </>
-                  )}
-                </button>
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle
+                  label="Outline"
+                  checked={options.hasStroke}
+                  onChange={(v) => set('hasStroke', v || options.fillType === 'outline-only')}
+                />
+                {options.hasStroke && (
+                  <>
+                    <Swatches label="Outline colour" value={options.strokeColor} colors={INK_COLOURS} onChange={(c) => set('strokeColor', c)} />
+                    <Slider label="Outline width" value={options.strokeWidth} min={1} max={20} unit="px" onChange={(v) => set('strokeWidth', v)} />
+                  </>
+                )}
               </div>
-
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleExportSVG}
-                  className="px-4 py-2.5 text-xs font-semibold text-neutral-100 hover:text-white bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap active:scale-95 cursor-pointer"
-                >
-                  {svgExported ? (
-                    <>
-                      <Check className="w-4 h-4 text-emerald-400" />
-                      <span className="text-emerald-400">SVG Exported</span>
-                    </>
-                  ) : (
-                    <>
-                      <FileCode2 className="w-4 h-4 text-amber-400" />
-                      <span>Export Vector SVG</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadPNG}
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-lg shadow-indigo-600/25 transition-all flex items-center gap-2 whitespace-nowrap active:scale-95 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Download {options.scale}x PNG</span>
-                </button>
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle label="Second outline" hint="Varsity / sticker look" checked={options.hasOuterStroke} onChange={(v) => set('hasOuterStroke', v)} />
+                {options.hasOuterStroke && (
+                  <>
+                    <Swatches label="Second outline colour" value={options.outerStrokeColor} colors={INK_COLOURS} onChange={(c) => set('outerStrokeColor', c)} />
+                    <Slider label="Second outline width" value={options.outerStrokeWidth} min={1} max={16} unit="px" onChange={(v) => set('outerStrokeWidth', v)} />
+                  </>
+                )}
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Print-House Spec Note */}
-          <div className="p-3.5 rounded-xl bg-neutral-900/60 border border-neutral-800/80 text-xs text-neutral-400 flex items-start gap-3">
-            <span className="text-indigo-400 font-bold shrink-0">Print-House Ready:</span>
-            <span>
-              Use <strong>4x Ultra Print PNG</strong> for DTG/DTF workflows or <strong>Export Vector SVG</strong> for screen printers and high-density 3D silicone transfer molds. Garment preview swatches never appear in exported files.
-            </span>
-          </div>
+          {tab === 'effects' && (
+            <div className="space-y-5">
+              <Panel title="Frame">
+                <div className="grid grid-cols-3 gap-2">
+                  {FRAMES.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={options.frameStyle === f.id}
+                      onClick={() => setOptions((p) => ({ ...p, frameStyle: f.id, curved: f.id !== 'none' ? false : p.curved }))}
+                      className={`min-h-11 rounded-xl text-[13px] font-semibold border cursor-pointer ${
+                        options.frameStyle === f.id
+                          ? 'bg-neutral-800 border-indigo-400 text-white'
+                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {options.frameStyle !== 'none' && (
+                  <div className="space-y-3">
+                    <Slider label="Frame line" value={options.frameStrokeWidth} min={1} max={10} unit="px" onChange={(v) => set('frameStrokeWidth', v)} />
+                    <Slider label="Frame spacing" value={options.framePadding} min={8} max={80} unit="px" onChange={(v) => set('framePadding', v)} />
+                    {options.frameStyle === 'spec-stamp' && (
+                      <>
+                        <input
+                          aria-label="Stamp top line"
+                          value={options.specHeaderText}
+                          onChange={(e) => set('specHeaderText', e.target.value)}
+                          className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm font-mono text-neutral-200"
+                        />
+                        <input
+                          aria-label="Stamp bottom line"
+                          value={options.specFooterText}
+                          onChange={(e) => set('specFooterText', e.target.value)}
+                          className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm font-mono text-neutral-200"
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+              </Panel>
+
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Slider label="Distressed / worn" value={options.distressAmount} min={0} max={100} unit="%" onChange={(v) => set('distressAmount', v)} />
+                <Toggle label="Raised silicone look" hint="Puff / high-density print preview" checked={options.siliconeEmboss} onChange={(v) => set('siliconeEmboss', v)} />
+              </div>
+
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle label="Shadow" checked={options.hasShadow} onChange={(v) => set('hasShadow', v)} />
+                {options.hasShadow && (
+                  <>
+                    <Swatches
+                      label="Shadow colour"
+                      value={options.shadowColor.startsWith('#') ? options.shadowColor : '#000000'}
+                      colors={['#000000', '#C2410C', '#E11D48', '#1D4ED8']}
+                      onChange={(c) => set('shadowColor', c)}
+                    />
+                    <Slider label="Blur" value={options.shadowBlur} min={0} max={50} unit="px" onChange={(v) => set('shadowBlur', v)} hint="0 = hard retro offset" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <Slider label="Across" value={options.shadowOffsetX} min={-30} max={30} onChange={(v) => set('shadowOffsetX', v)} />
+                      <Slider label="Down" value={options.shadowOffsetY} min={-30} max={30} onChange={(v) => set('shadowOffsetY', v)} />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle label="3D block" checked={options.has3D} onChange={(v) => set('has3D', v)} />
+                {options.has3D && (
+                  <>
+                    <Slider label="Depth" value={options.depth3D} min={1} max={20} unit="px" onChange={(v) => set('depth3D', v)} />
+                    <Swatches label="3D colour" value={options.color3D} colors={['#1C1C1E', '#0B1E4B', '#B91C1C', '#7C2D12']} onChange={(c) => set('color3D', c)} />
+                  </>
+                )}
+              </div>
+
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle
+                  label="Arc"
+                  hint={isVertical ? 'Switch to Horizontal to use the arc' : 'Bend text into a curve (no frame or 3D)'}
+                  checked={options.curved}
+                  onChange={(v) => !isVertical && setOptions((p) => ({ ...p, curved: v, frameStyle: v ? 'none' : p.frameStyle }))}
+                />
+                {options.curved && !isVertical && (
+                  <Slider label="Curve" value={options.curveAngle} min={-160} max={160} unit="°" onChange={(v) => set('curveAngle', v)} />
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

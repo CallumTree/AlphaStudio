@@ -115,3 +115,10 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.6);
 }
+
+/* Horizontal scrollers without a visible bar */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Respect iPhone safe areas when added to the home screen */
+body { padding-bottom: env(safe-area-inset-bottom); }

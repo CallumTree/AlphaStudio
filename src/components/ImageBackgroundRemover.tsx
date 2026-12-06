@@ -9,18 +9,15 @@ import {
   Copy,
   Check,
   Crop,
-  Layers,
   Undo2,
   Redo2,
   AlertCircle,
   Scissors,
-  Flame,
-  ArrowRightLeft,
-  Link,
-  FileImage,
-  RefreshCw,
+  Eraser,
   Type,
-  Zap,
+  ImagePlus,
+  Share2,
+  X,
 } from 'lucide-react';
 import {
   removeBackgroundAI,
@@ -31,1497 +28,901 @@ import {
   addStickerBorder,
 } from '../utils/backgroundRemoval';
 import { SAMPLE_IMAGES } from '../utils/sampleImages';
+import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, slugify } from '../utils/exportImage';
+import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
 
-type RemovalMode = 'text-isolator' | 'ai' | 'wand' | 'brush';
+type Mode = 'ai' | 'white' | 'wand' | 'brush';
+type ViewMode = 'compare' | 'cutout' | 'original';
+type Backdrop = 'check-dark' | 'check-light' | 'white' | 'black';
+
+/** Largest side we keep in memory. Phone photos get scaled to this. */
+const MAX_SIDE = 4096;
+/** Undo steps kept (each one is a full-size image copy). */
+const MAX_HISTORY = 10;
+const STICKER_SHADOW = 8;
+
+const SAMPLES = SAMPLE_IMAGES.filter((s) => s.id !== 'civil-war');
 
 export function ImageBackgroundRemover() {
-  // Current loaded image state
-  const [originalImage, setOriginalImage] = useState<HTMLImageElement | null>(null);
-  const [imageName, setImageName] = useState<string>('01-civil-war');
-  const [imageSizeStr, setImageSizeStr] = useState<string>('');
-  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number }>({
-    width: 0,
-    height: 0,
-  });
+  const [hasImage, setHasImage] = useState(false);
+  const [imageName, setImageName] = useState('image');
+  const [dims, setDims] = useState({ width: 0, height: 0 });
+  const [wasDownscaled, setWasDownscaled] = useState(false);
 
-  // Selected tool engine (default to text-isolator for zero-clip typography extraction)
-  const [activeEngine, setActiveEngine] = useState<RemovalMode>('text-isolator');
+  const [mode, setMode] = useState<Mode>('ai');
 
-  // Text & Logo Isolator State (Zero-cut white background separation)
+  // White / text extraction
   const [textBgMode, setTextBgMode] = useState<'white' | 'black'>('white');
-  const [textThreshold, setTextThreshold] = useState<number>(93);
-  const [textFeather, setTextFeather] = useState<number>(18);
-  const [textMakeSolidBlack, setTextMakeSolidBlack] = useState<boolean>(true);
-  const [textRecolorEnabled, setTextRecolorEnabled] = useState<boolean>(false);
-  const [textRecolor, setTextRecolor] = useState<string>('#ffffff');
+  const [textThreshold, setTextThreshold] = useState(93);
+  const [textFeather, setTextFeather] = useState(18);
+  const [textMakeSolid, setTextMakeSolid] = useState(true);
+  const [textRecolorOn, setTextRecolorOn] = useState(false);
+  const [textRecolor, setTextRecolor] = useState('#ffffff');
 
-  // AI State
-  const [isAiProcessing, setIsAiProcessing] = useState(false);
+  // AI
+  const [aiBusy, setAiBusy] = useState(false);
   const [aiProgress, setAiProgress] = useState(0);
-  const [aiStatusMessage, setAiStatusMessage] = useState('');
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
-  // Upload state
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [showUrlInput, setShowUrlInput] = useState(false);
-  const [imageUrlToLoad, setImageUrlToLoad] = useState('');
+  // Wand
+  const [wandColor, setWandColor] = useState({ r: 255, g: 255, b: 255 });
+  const [wandTolerance, setWandTolerance] = useState(30);
+  const [wandFeather, setWandFeather] = useState(4);
+  const [wandContiguous, setWandContiguous] = useState(true);
 
-  // Wand / Chroma-Key State
-  const [wandColor, setWandColor] = useState<{ r: number; g: number; b: number }>({
-    r: 250,
-    g: 204,
-    b: 21,
-  });
-  const [wandTolerance, setWandTolerance] = useState<number>(30);
-  const [wandFeather, setWandFeather] = useState<number>(4);
-  const [wandContiguous, setWandContiguous] = useState<boolean>(true);
-  const [lastWandClick, setLastWandClick] = useState<{ x: number; y: number } | null>(null);
-
-  // Brush State
+  // Brush (size is in screen pixels so it feels the same on any image)
   const [brushMode, setBrushMode] = useState<'erase' | 'restore'>('erase');
-  const [brushSize, setBrushSize] = useState<number>(24);
-  const [isDrawing, setIsDrawing] = useState(false);
+  const [brushSize, setBrushSize] = useState(28);
 
-  // Sticker & Post processing
-  const [hasStickerBorder, setHasStickerBorder] = useState(false);
+  // Sticker
+  const [sticker, setSticker] = useState(false);
   const [stickerWidth, setStickerWidth] = useState(10);
   const [stickerColor, setStickerColor] = useState('#ffffff');
 
-  // View & Inspection State
-  const [viewMode, setViewMode] = useState<'split' | 'cutout' | 'side-by-side' | 'original'>('split');
-  const [splitPos, setSplitPos] = useState<number>(50); // percentage 0 - 100
-  const [backdrop, setBackdrop] = useState<'check-light' | 'check-dark' | 'white' | 'black'>('check-dark');
+  // View
+  const [viewMode, setViewMode] = useState<ViewMode>('compare');
+  const [splitPos, setSplitPos] = useState(50);
+  const [backdrop, setBackdrop] = useState<Backdrop>('check-dark');
+  const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  // History for Undo / Redo
-  const [history, setHistory] = useState<ImageData[]>([]);
-  const [historyStep, setHistoryStep] = useState<number>(-1);
+  // History (kept in refs so handlers never see stale copies)
+  const historyRef = useRef<ImageData[]>([]);
+  const stepRef = useRef(-1);
+  const [, setHistoryVersion] = useState(0);
 
-  // Refs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const rawFileRef = useRef<File | Blob | null>(null);
+  const rawFileRef = useRef<File | null>(null);
+  const origCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const resultCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const splitContainerRef = useRef<HTMLDivElement | null>(null);
-  const isDraggingSplitRef = useRef(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const drawingRef = useRef(false);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const loadTokenRef = useRef(0);
 
-  // Re-render the display canvas whenever sticker options change
+  const touch = isTouchDevice();
+  const stickerPad = sticker ? stickerWidth * 2 + STICKER_SHADOW : 0;
+
+  /** Result + optional sticker outline: what gets exported. */
+  const composeFinal = useCallback((): HTMLCanvasElement | null => {
+    const res = resultCanvasRef.current;
+    if (!res) return null;
+    return sticker ? addStickerBorder(res, stickerWidth, stickerColor, STICKER_SHADOW) : res;
+  }, [sticker, stickerWidth, stickerColor]);
+
+  /** Draw the on-screen preview for the current view mode. */
   const renderDisplay = useCallback(() => {
-    const resCanvas = resultCanvasRef.current;
-    const dispCanvas = displayCanvasRef.current;
-    if (!resCanvas || !dispCanvas) return;
+    const disp = displayCanvasRef.current;
+    const orig = origCanvasRef.current;
+    const final = composeFinal();
+    if (!disp || !orig || !final) return;
 
-    let finalCanvas = resCanvas;
-    if (hasStickerBorder) {
-      finalCanvas = addStickerBorder(resCanvas, stickerWidth, stickerColor, 8);
-    }
+    if (disp.width !== final.width) disp.width = final.width;
+    if (disp.height !== final.height) disp.height = final.height;
+    const ctx = disp.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, disp.width, disp.height);
 
-    dispCanvas.width = finalCanvas.width;
-    dispCanvas.height = finalCanvas.height;
-    const ctx = dispCanvas.getContext('2d');
-    if (ctx) {
-      ctx.clearRect(0, 0, dispCanvas.width, dispCanvas.height);
-      ctx.drawImage(finalCanvas, 0, 0);
-    }
-  }, [hasStickerBorder, stickerWidth, stickerColor]);
-
-  // Load an image from URL or data URL
-  const loadImage = useCallback(
-    (src: string, name: string, fileSizeText?: string) => {
-      setUploadError(null);
-      setAiError(null);
-
-      const img = new Image();
-      // CRITICAL: Only set crossOrigin on remote HTTP/HTTPS URLs.
-      // Do NOT set crossOrigin on data: or blob: URLs, which triggers browser CORS violation in sandboxed iframes.
-      if (src.startsWith('http://') || src.startsWith('https://')) {
-        img.crossOrigin = 'anonymous';
+    // Where the original sits on the preview. After a crop the sizes differ,
+    // so fit the original into the same box instead.
+    const res = resultCanvasRef.current!;
+    const pad = (final.width - res.width) / 2;
+    const drawOriginal = () => {
+      if (res.width === orig.width && res.height === orig.height) {
+        ctx.drawImage(orig, pad, pad);
+      } else {
+        const s = Math.min(res.width / orig.width, res.height / orig.height);
+        const w = orig.width * s;
+        const h = orig.height * s;
+        ctx.drawImage(orig, pad + (res.width - w) / 2, pad + (res.height - h) / 2, w, h);
       }
+    };
+    if (viewMode === 'original') {
+      drawOriginal();
+      return;
+    }
+    ctx.drawImage(final, 0, 0);
+    if (viewMode === 'compare') {
+      const splitX = Math.round((splitPos / 100) * disp.width);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(splitX, 0, disp.width - splitX, disp.height);
+      ctx.clip();
+      ctx.clearRect(0, 0, disp.width, disp.height);
+      drawOriginal();
+      ctx.restore();
+    }
+  }, [composeFinal, viewMode, splitPos]);
 
+  useEffect(() => {
+    renderDisplay();
+  }, [renderDisplay, hasImage]);
+
+  // ---------- History ----------
+  const pushHistory = useCallback(() => {
+    const canvas = resultCanvasRef.current;
+    const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+    if (!canvas || !ctx) return;
+    const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const h = historyRef.current.slice(0, stepRef.current + 1);
+    h.push(snap);
+    while (h.length > MAX_HISTORY) h.shift();
+    historyRef.current = h;
+    stepRef.current = h.length - 1;
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const restoreStep = (step: number) => {
+    const snap = historyRef.current[step];
+    const canvas = resultCanvasRef.current;
+    if (!snap || !canvas) return;
+    canvas.width = snap.width;
+    canvas.height = snap.height;
+    canvas.getContext('2d', { willReadFrequently: true })?.putImageData(snap, 0, 0);
+    stepRef.current = step;
+    setDims({ width: snap.width, height: snap.height });
+    setHistoryVersion((v) => v + 1);
+    renderDisplay();
+  };
+
+  const canUndo = stepRef.current > 0;
+  const canRedo = stepRef.current < historyRef.current.length - 1;
+
+  /** Put the result back to the original pixels (without recording history). */
+  const resetResultToOriginal = () => {
+    const orig = origCanvasRef.current;
+    const res = resultCanvasRef.current;
+    if (!orig || !res) return null;
+    res.width = orig.width;
+    res.height = orig.height;
+    const ctx = res.getContext('2d', { willReadFrequently: true });
+    ctx?.clearRect(0, 0, res.width, res.height);
+    ctx?.drawImage(orig, 0, 0);
+    setDims({ width: res.width, height: res.height });
+    return res;
+  };
+
+  // ---------- Loading ----------
+  const loadFromUrl = useCallback(
+    (src: string, name: string, file: File | null, revoke = false) => {
+      const token = ++loadTokenRef.current;
+      setError(null);
+      const img = new Image();
       img.onload = () => {
-        setOriginalImage(img);
+        if (revoke) URL.revokeObjectURL(src);
+        if (token !== loadTokenRef.current) return;
+        const w0 = img.naturalWidth || 1024;
+        const h0 = img.naturalHeight || 1024;
+        const scale = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+
+        const orig = document.createElement('canvas');
+        orig.width = w;
+        orig.height = h;
+        orig.getContext('2d')?.drawImage(img, 0, 0, w, h);
+        origCanvasRef.current = orig;
+
+        const res = document.createElement('canvas');
+        resultCanvasRef.current = res;
+        resetResultToOriginal();
+
+        rawFileRef.current = scale === 1 ? file : null;
+        setWasDownscaled(scale < 1);
+        historyRef.current = [];
+        stepRef.current = -1;
+        pushHistory();
         setImageName(name);
-        setImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
-        if (fileSizeText) setImageSizeStr(fileSizeText);
-        setHasStickerBorder(false);
-
-        // Initialize result canvas with original image
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(img, 0, 0);
-          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          setHistory([imgData]);
-          setHistoryStep(0);
-        }
-        resultCanvasRef.current = canvas;
-        renderDisplay();
+        setSticker(false);
+        setAiStatus('');
+        setHasImage(true);
+        // display canvas mounts after hasImage flips; effect re-renders it
+        requestAnimationFrame(() => renderDisplay());
       };
-
       img.onerror = () => {
-        setUploadError(
-          `Unable to open "${name}". The image could not be decoded. Please ensure it is a valid PNG, JPG, WebP, or SVG file.`
-        );
+        if (revoke) URL.revokeObjectURL(src);
+        setError(`Couldn't open "${name}". Try a PNG, JPG or WebP.`);
       };
-
       img.src = src;
     },
-    [renderDisplay]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pushHistory, renderDisplay]
   );
 
-  // Process a File object (from file input, drag & drop, or clipboard paste)
   const processFile = useCallback(
     (file: File) => {
-      if (!file) return;
-
-      // Validate image type or extension
-      const validTypes = [
-        'image/png',
-        'image/jpeg',
-        'image/jpg',
-        'image/webp',
-        'image/svg+xml',
-        'image/bmp',
-        'image/gif',
-        'image/avif',
-      ];
-      const isImage = file.type.startsWith('image/') || validTypes.includes(file.type);
-
-      if (!isImage) {
-        setUploadError(
-          `"${file.name}" is not a recognized image. Please select a PNG, JPG, WebP, SVG, or BMP file.`
-        );
+      if (!file.type.startsWith('image/')) {
+        setError(`"${file.name}" isn't an image. Try a PNG, JPG or WebP.`);
         return;
       }
-
-      setUploadError(null);
-      rawFileRef.current = file;
-
-      // Format file size
-      const sizeKB = (file.size / 1024).toFixed(1);
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-      const sizeStr = file.size > 1024 * 1024 ? `${sizeMB} MB` : `${sizeKB} KB`;
-
-      // Read via FileReader as a base64 Data URL (immune to iframe blob URL revocation)
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const dataUrl = e.target?.result as string;
-        if (dataUrl) {
-          const cleanName = file.name.replace(/\.[^/.]+$/, '') || 'uploaded-image';
-          loadImage(dataUrl, cleanName, sizeStr);
-        }
-      };
-      reader.onerror = () => {
-        setUploadError('Failed to read the file from disk. Please try selecting the file again.');
-      };
-      reader.readAsDataURL(file);
+      const name = file.name.replace(/\.[^/.]+$/, '') || 'image';
+      loadFromUrl(URL.createObjectURL(file), slugify(name, 'image'), file, true);
     },
-    [loadImage]
+    [loadFromUrl]
   );
 
-  // Set default sample image on mount (loads user's 01 // CIVIL WAR graphic)
+  // Paste from clipboard (desktop)
   useEffect(() => {
-    loadImage(SAMPLE_IMAGES[0].dataUrl, '01-civil-war', 'Text on White');
-  }, [loadImage]);
-
-  // Handle Clipboard Paste (Ctrl+V / Cmd+V)
-  useEffect(() => {
-    const handlePaste = (e: ClipboardEvent) => {
+    const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf('image') !== -1) {
-          const file = items[i].getAsFile();
-          if (file) {
-            processFile(file);
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            processFile(f);
             break;
           }
         }
       }
     };
-    window.addEventListener('paste', handlePaste);
-    return () => window.removeEventListener('paste', handlePaste);
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, [processFile]);
 
-  // Window-level drag-and-drop prevention to keep browser from opening file outside app
-  useEffect(() => {
-    const handleDragOver = (e: DragEvent) => {
-      e.preventDefault();
-    };
-    const handleDrop = (e: DragEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener('dragover', handleDragOver);
-    window.addEventListener('drop', handleDrop);
-    return () => {
-      window.removeEventListener('dragover', handleDragOver);
-      window.removeEventListener('drop', handleDrop);
-    };
-  }, []);
-
-  // Save state to undo history
-  const pushToHistory = (canvas: HTMLCanvasElement) => {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const newHist = history.slice(0, historyStep + 1);
-    newHist.push(imgData);
-    setHistory(newHist);
-    setHistoryStep(newHist.length - 1);
-  };
-
-  const handleUndo = () => {
-    if (historyStep <= 0) return;
-    const prevStep = historyStep - 1;
-    const imgData = history[prevStep];
-    const canvas = resultCanvasRef.current;
-    if (canvas && imgData) {
-      canvas.width = imgData.width;
-      canvas.height = imgData.height;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx?.putImageData(imgData, 0, 0);
-      setHistoryStep(prevStep);
-      renderDisplay();
-    }
-  };
-
-  const handleRedo = () => {
-    if (historyStep >= history.length - 1) return;
-    const nextStep = historyStep + 1;
-    const imgData = history[nextStep];
-    const canvas = resultCanvasRef.current;
-    if (canvas && imgData) {
-      canvas.width = imgData.width;
-      canvas.height = imgData.height;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx?.putImageData(imgData, 0, 0);
-      setHistoryStep(nextStep);
-      renderDisplay();
-    }
-  };
-
-  useEffect(() => {
-    renderDisplay();
-  }, [renderDisplay]);
-
-  // Execute High-Precision Zero-Cut Text / Logo Extraction
-  const handleExtractText = () => {
-    const canvas = resultCanvasRef.current;
-    if (!canvas || !originalImage) return;
-
-    // Reset to pristine original pixels first before applying extraction
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    canvas.width = originalImage.naturalWidth;
-    canvas.height = originalImage.naturalHeight;
-    ctx.drawImage(originalImage, 0, 0);
-
-    extractTextFromBackground(canvas, {
-      mode: textBgMode,
-      threshold: textThreshold,
-      feather: textFeather,
-      makeSolidBlack: textMakeSolidBlack && !textRecolorEnabled,
-      recolor: textRecolorEnabled ? textRecolor : undefined,
-    });
-
-    pushToHistory(canvas);
-    renderDisplay();
-  };
-
-  const handleExtractAndCrop = () => {
-    handleExtractText();
-    // Crop transparent boundaries to fit text tightly
-    setTimeout(() => {
-      handleAutoTrim();
-    }, 40);
-  };
-
-  // Execute AI Background Removal
-  const handleRunAi = async () => {
-    if (!originalImage || !resultCanvasRef.current) return;
-    setIsAiProcessing(true);
-    setAiProgress(0.05);
-    setAiStatusMessage('Loading neural background model...');
-    setAiError(null);
-
-    try {
-      // Determine source to pass to AI model:
-      // Prefer raw File/Blob if available, otherwise convert Data URL to Blob without network fetch
-      let sourceToProcess: Blob | File | string;
-
-      if (rawFileRef.current) {
-        sourceToProcess = rawFileRef.current;
-      } else if (originalImage.src.startsWith('data:')) {
-        // Parse data URL directly into a Blob in memory (zero network request)
-        try {
-          const parts = originalImage.src.split(',');
-          const mime = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
-          const bstr = atob(parts[1]);
-          let n = bstr.length;
-          const u8arr = new Uint8Array(n);
-          while (n--) {
-            u8arr[n] = bstr.charCodeAt(n);
-          }
-          sourceToProcess = new Blob([u8arr], { type: mime });
-        } catch {
-          sourceToProcess = originalImage.src;
-        }
-      } else {
-        sourceToProcess = originalImage.src;
-      }
-
-      const transparentBlob = await removeBackgroundAI(sourceToProcess, (progress, status) => {
-        setAiProgress(progress);
-        setAiStatusMessage(status);
-      });
-
-      // Load resulting blob into resultCanvas via FileReader
-      const reader = new FileReader();
-      reader.onload = () => {
-        const resDataUrl = reader.result as string;
-        const img = new Image();
-        img.onload = () => {
-          const canvas = resultCanvasRef.current;
-          if (canvas) {
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            ctx?.drawImage(img, 0, 0);
-            pushToHistory(canvas);
-            renderDisplay();
-          }
-          setIsAiProcessing(false);
-          setAiStatusMessage('Done! Clean transparent cutout ready.');
-        };
-        img.src = resDataUrl;
-      };
-      reader.readAsDataURL(transparentBlob);
-    } catch (err: unknown) {
-      console.error('AI removal error:', err);
-      setIsAiProcessing(false);
-      const message = err instanceof Error ? err.message : 'AI model processing encountered an issue';
-      setAiError(
-        `${message}. You can also use the Magic Wand or Brush tool to remove backgrounds instantly!`
-      );
-    }
-  };
-
-  // Execute Magic Wand Color Removal
-  const handleApplyWand = (seedX?: number, seedY?: number) => {
-    const canvas = resultCanvasRef.current;
-    if (!canvas) return;
-
-    removeColorBackground(
-      canvas,
-      wandColor,
-      wandTolerance,
-      wandFeather,
-      wandContiguous,
-      seedX,
-      seedY
-    );
-    pushToHistory(canvas);
-    renderDisplay();
-  };
-
-  // Canvas Click (for Wand sampling or floodfill)
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (activeEngine !== 'wand') return;
-    const canvas = displayCanvasRef.current;
-    if (!canvas) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-
-    // Sample color at click
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (ctx) {
-      const p = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
-      setWandColor({ r: p[0], g: p[1], b: p[2] });
-      setLastWandClick({ x, y });
-      handleApplyWand(x, y);
-    }
-  };
-
-  // Brush drawing (Eraser / Restore)
-  const handleBrushMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (activeEngine !== 'brush' || !isDrawing) return;
-    const canvas = resultCanvasRef.current;
-    const orig = originalImage;
-    if (!canvas || !orig) return;
-
-    const disp = displayCanvasRef.current;
-    if (!disp) return;
-
-    const rect = disp.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-
-    ctx.save();
-    if (brushMode === 'erase') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.drawImage(orig, 0, 0, canvas.width, canvas.height);
-      ctx.restore();
-    }
-    ctx.restore();
-    renderDisplay();
-  };
-
-  // Auto-Trim Transparent Margins
-  const handleAutoTrim = () => {
-    const canvas = resultCanvasRef.current;
-    if (!canvas) return;
-    const trimmed = trimTransparentCanvas(canvas);
-    canvas.width = trimmed.width;
-    canvas.height = trimmed.height;
-    const ctx = canvas.getContext('2d');
-    ctx?.drawImage(trimmed, 0, 0);
-    setImageDimensions({ width: trimmed.width, height: trimmed.height });
-    pushToHistory(canvas);
-    renderDisplay();
-  };
-
-  // Defringe Edge Cleaning
-  const handleDefringe = () => {
-    const canvas = resultCanvasRef.current;
-    if (!canvas) return;
-    defringeCanvas(canvas);
-    pushToHistory(canvas);
-    renderDisplay();
-  };
-
-  // Reset to original image
-  const handleReset = () => {
-    if (!originalImage) return;
-    loadImage(originalImage.src, imageName, imageSizeStr);
-  };
-
-  // File Upload handler via native file input
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processFile(file);
-    }
-    // Reset input value so selecting the exact same file in sequence works cleanly
+  const onFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (f) processFile(f);
     e.target.value = '';
   };
 
-  // Load from remote URL
-  const handleLoadFromUrl = () => {
-    if (!imageUrlToLoad.trim()) return;
-    const cleanName = 'url-image';
-    loadImage(imageUrlToLoad.trim(), cleanName);
-    setShowUrlInput(false);
-    setImageUrlToLoad('');
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) processFile(f);
   };
 
-  // Download Transparent PNG
-  const handleDownload = () => {
-    const canvas = displayCanvasRef.current;
-    if (!canvas) return;
-    const link = document.createElement('a');
-    link.download = `${imageName}-transparent.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
+  // ---------- Tools ----------
+  const runWhite = (crop: boolean) => {
+    const res = resetResultToOriginal();
+    if (!res) return;
+    extractTextFromBackground(res, {
+      mode: textBgMode,
+      threshold: textThreshold,
+      feather: textFeather,
+      makeSolidBlack: textMakeSolid && !textRecolorOn,
+      recolor: textRecolorOn ? textRecolor : undefined,
+    });
+    if (crop) trimInPlace(res);
+    pushHistory();
+    renderDisplay();
   };
 
-  // Copy PNG to Clipboard
-  const handleCopy = async () => {
-    const canvas = displayCanvasRef.current;
-    if (!canvas) return;
+  const trimInPlace = (res: HTMLCanvasElement) => {
+    const trimmed = trimTransparentCanvas(res);
+    res.width = trimmed.width;
+    res.height = trimmed.height;
+    res.getContext('2d', { willReadFrequently: true })?.drawImage(trimmed, 0, 0);
+    setDims({ width: trimmed.width, height: trimmed.height });
+  };
+
+  const runAi = async () => {
+    const orig = origCanvasRef.current;
+    if (!orig || aiBusy) return;
+    setAiBusy(true);
+    setAiProgress(0.02);
+    setAiStatus('Loading AI engine…');
+    setError(null);
     try {
-      canvas.toBlob(async (blob) => {
-        if (!blob) return;
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': blob }),
-        ]);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2200);
-      }, 'image/png');
+      const source: Blob = rawFileRef.current ?? (await canvasToBlob(orig));
+      const out = await removeBackgroundAI(source, (p, s) => {
+        setAiProgress(p);
+        setAiStatus(s);
+      });
+      const url = URL.createObjectURL(out);
+      await new Promise<void>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const res = resultCanvasRef.current;
+          if (res) {
+            res.width = orig.width;
+            res.height = orig.height;
+            const ctx = res.getContext('2d', { willReadFrequently: true });
+            ctx?.clearRect(0, 0, res.width, res.height);
+            ctx?.drawImage(img, 0, 0, res.width, res.height);
+            setDims({ width: res.width, height: res.height });
+            pushHistory();
+            renderDisplay();
+          }
+          URL.revokeObjectURL(url);
+          resolve();
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('The AI result could not be opened'));
+        };
+        img.src = url;
+      });
+      setAiStatus('Done');
+      setViewMode('compare');
     } catch (err) {
-      console.error('Clipboard copy error', err);
+      console.error('AI removal error:', err);
+      const msg = err instanceof Error ? err.message : 'AI cutout failed';
+      setError(`${msg}. Check your connection and try again, or use Wand / Brush.`);
+      setAiStatus('');
+    } finally {
+      setAiBusy(false);
     }
   };
 
-  // Split handle dragging
-  const handleSplitMouseMove = (e: React.MouseEvent) => {
-    if (!isDraggingSplitRef.current || !splitContainerRef.current) return;
-    const rect = splitContainerRef.current.getBoundingClientRect();
-    const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-    const pct = Math.round((x / rect.width) * 100);
-    setSplitPos(pct);
+  /** Map a pointer position on the preview to result-canvas pixels. */
+  const toResultCoords = (clientX: number, clientY: number) => {
+    const disp = displayCanvasRef.current;
+    if (!disp) return null;
+    const rect = disp.getBoundingClientRect();
+    const scale = disp.width / rect.width;
+    return {
+      x: (clientX - rect.left) * scale - stickerPad,
+      y: (clientY - rect.top) * (disp.height / rect.height) - stickerPad,
+      scale,
+    };
   };
 
-  // Drop handler on dropzone
-  const handleDropOnZone = (e: React.DragEvent) => {
+  const applyWandAt = (x: number, y: number) => {
+    const res = resultCanvasRef.current;
+    if (!res) return;
+    const xi = Math.round(x);
+    const yi = Math.round(y);
+    if (xi < 0 || yi < 0 || xi >= res.width || yi >= res.height) return;
+    const p = res.getContext('2d', { willReadFrequently: true })!.getImageData(xi, yi, 1, 1).data;
+    if (p[3] === 0) return; // already transparent
+    const color = { r: p[0], g: p[1], b: p[2] };
+    setWandColor(color);
+    removeColorBackground(res, color, wandTolerance, wandFeather, wandContiguous, xi, yi);
+    pushHistory();
+    renderDisplay();
+  };
+
+  const paintAt = (x: number, y: number, radius: number) => {
+    const res = resultCanvasRef.current;
+    const orig = origCanvasRef.current;
+    const ctx = res?.getContext('2d', { willReadFrequently: true });
+    if (!res || !orig || !ctx) return;
+    if (brushMode === 'restore' && (res.width !== orig.width || res.height !== orig.height)) {
+      setError('Restore needs the uncropped image — undo the crop, restore, then crop again.');
+      return;
+    }
+    // Interpolate between points so fast strokes stay continuous
+    const from = lastPointRef.current ?? { x, y };
+    const dist = Math.hypot(x - from.x, y - from.y);
+    const steps = Math.max(1, Math.ceil(dist / (radius / 2)));
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 1; i <= steps; i++) {
+      const px = from.x + ((x - from.x) * i) / steps;
+      const py = from.y + ((y - from.y) * i) / steps;
+      ctx.moveTo(px + radius, py);
+      ctx.arc(px, py, radius, 0, Math.PI * 2);
+    }
+    if (brushMode === 'erase') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fill();
+    } else {
+      ctx.clip();
+      ctx.drawImage(orig, 0, 0, res.width, res.height);
+    }
+    ctx.restore();
+    lastPointRef.current = { x, y };
+    renderDisplay();
+  };
+
+  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = toResultCoords(e.clientX, e.clientY);
+    if (!pt) return;
+    if (mode === 'wand') {
+      applyWandAt(pt.x, pt.y);
+      return;
+    }
+    if (mode === 'brush') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drawingRef.current = true;
+      lastPointRef.current = null;
+      paintAt(pt.x, pt.y, (brushSize / 2) * pt.scale);
+    }
+  };
+
+  const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (mode !== 'brush' || !drawingRef.current) return;
+    const pt = toResultCoords(e.clientX, e.clientY);
+    if (pt) paintAt(pt.x, pt.y, (brushSize / 2) * pt.scale);
+  };
+
+  const endStroke = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    lastPointRef.current = null;
+    pushHistory();
+  };
+
+  // Split handle drag
+  const onHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processFile(file);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onHandlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId) || !wrapRef.current) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+    setSplitPos(Math.round((x / rect.width) * 100));
+  };
+
+  const pickMode = (m: Mode) => {
+    setMode(m);
+    if ((m === 'brush' || m === 'wand') && viewMode === 'original') setViewMode('cutout');
+    if (m === 'brush') setViewMode('cutout');
+  };
+
+  const handleAutoCrop = () => {
+    const res = resultCanvasRef.current;
+    if (!res) return;
+    trimInPlace(res);
+    pushHistory();
+    renderDisplay();
+  };
+
+  const handleDefringe = () => {
+    const res = resultCanvasRef.current;
+    if (!res) return;
+    defringeCanvas(res);
+    pushHistory();
+    renderDisplay();
+  };
+
+  const handleReset = () => {
+    if (!resetResultToOriginal()) return;
+    pushHistory();
+    renderDisplay();
+  };
+
+  const handleSave = async () => {
+    const final = composeFinal();
+    if (!final) return;
+    setSaving(true);
+    try {
+      const blob = await canvasToBlob(final);
+      await saveImage(blob, `${imageName}-transparent.png`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setSaving(false);
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Hidden real file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/bmp,image/*"
-        onChange={handleFileInputChange}
-        className="hidden"
-      />
+  const handleCopy = async () => {
+    const final = composeFinal();
+    if (!final) return;
+    const ok = await copyImage(() => canvasToBlob(final));
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      setError("Copy isn't supported in this browser — use Save instead.");
+    }
+  };
 
-      {/* Sample presets bar */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-3 flex items-center justify-between gap-3 overflow-x-auto">
-        <div className="flex items-center gap-2 text-xs font-semibold text-neutral-400 shrink-0">
-          <Sparkles className="w-4 h-4 text-indigo-400" />
-          <span>Quick Demo Presets:</span>
+  const closeImage = () => {
+    setHasImage(false);
+    origCanvasRef.current = null;
+    resultCanvasRef.current = null;
+    historyRef.current = [];
+    stepRef.current = -1;
+    setError(null);
+  };
+
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept="image/*"
+      onChange={onFileInput}
+      className="hidden"
+    />
+  );
+
+  // ---------- Empty state ----------
+  if (!hasImage) {
+    return (
+      <div className="max-w-2xl mx-auto">
+        {fileInput}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={onDrop}
+          className={`rounded-3xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors ${
+            isDragging ? 'border-indigo-400 bg-indigo-950/30' : 'border-neutral-800 bg-neutral-900/60'
+          }`}
+        >
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-neutral-800 flex items-center justify-center mb-4">
+            <ImagePlus className="w-7 h-7 text-indigo-400" />
+          </div>
+          <h2 className="text-lg font-bold text-white">Remove a background</h2>
+          <p className="text-sm text-neutral-400 mt-1">
+            Photos, products, logos or text on white. Everything stays on your device.
+          </p>
+          <Button variant="primary" className="mx-auto mt-6 w-full sm:w-auto" onClick={() => fileInputRef.current?.click()}>
+            <Upload className="w-4 h-4" />
+            {touch ? 'Choose photo' : 'Choose image'}
+          </Button>
+          {!touch && (
+            <p className="text-xs text-neutral-500 mt-3">or drop a file here · paste with Ctrl/⌘+V</p>
+          )}
+          {error && (
+            <p className="mt-4 text-sm text-rose-300 flex items-center justify-center gap-2">
+              <AlertCircle className="w-4 h-4" />
+              {error}
+            </p>
+          )}
         </div>
-        <div className="flex items-center gap-2 overflow-x-auto py-1">
-          {SAMPLE_IMAGES.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => {
-                rawFileRef.current = null;
-                loadImage(sample.dataUrl, sample.id, 'Demo SVG');
-              }}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 transition-colors whitespace-nowrap shrink-0 border border-neutral-700/60 flex items-center gap-2"
-            >
-              <img
-                src={sample.dataUrl}
-                alt={sample.title}
-                className="w-4 h-4 rounded object-cover"
-              />
-              <span>{sample.title}</span>
-            </button>
-          ))}
+
+        <div className="mt-6">
+          <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3 text-center">
+            Or try a sample
+          </p>
+          <div className="grid grid-cols-4 gap-3">
+            {SAMPLES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => loadFromUrl(s.dataUrl, s.id, null)}
+                className="group rounded-xl bg-neutral-900 border border-neutral-800 hover:border-neutral-600 p-2 cursor-pointer"
+              >
+                <img src={s.dataUrl} alt="" className="w-full aspect-square object-contain rounded-lg bg-white" />
+                <span className="block text-xs text-neutral-400 group-hover:text-neutral-200 mt-1.5 truncate">
+                  {s.title}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+    );
+  }
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Controls Column */}
-        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl">
-          {/* Engine Selector Tabs */}
-          <div className="flex border-b border-neutral-800 bg-neutral-950/60 p-1.5 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveEngine('text-isolator')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                activeEngine === 'text-isolator'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Type className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Text & Logos</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveEngine('ai')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                activeEngine === 'ai'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>AI Cutout</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveEngine('wand')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                activeEngine === 'wand'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5 text-amber-400" />
-              <span>Magic Wand</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveEngine('brush')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                activeEngine === 'brush'
-                  ? 'bg-neutral-800 text-white shadow-sm'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Paintbrush className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Brush</span>
-            </button>
+  // ---------- Editor ----------
+  const backdropClass = {
+    'check-dark': 'checkerboard-dark',
+    'check-light': 'checkerboard-light',
+    white: 'bg-white',
+    black: 'bg-neutral-950',
+  }[backdrop];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+      {fileInput}
+
+      {/* Preview — first on mobile, right column on desktop */}
+      <div className="lg:col-span-7 lg:order-2 lg:sticky lg:top-20 space-y-3">
+        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-neutral-800">
+            <div className="flex-1 min-w-[220px] max-w-xs">
+              <Segmented<ViewMode>
+                ariaLabel="Preview"
+                value={viewMode}
+                onChange={setViewMode}
+                options={[
+                  { value: 'compare', label: 'Compare' },
+                  { value: 'cutout', label: 'Cutout' },
+                  { value: 'original', label: 'Original' },
+                ]}
+              />
+            </div>
+            <div className="flex items-center gap-1.5" role="group" aria-label="Preview background">
+              {(
+                [
+                  ['check-dark', 'checkerboard-dark', 'Dark checks'],
+                  ['check-light', 'checkerboard-light', 'Light checks'],
+                  ['white', 'bg-white', 'White'],
+                  ['black', 'bg-neutral-950', 'Black'],
+                ] as [Backdrop, string, string][]
+              ).map(([v, cls, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-label={`${label} background`}
+                  aria-pressed={backdrop === v}
+                  onClick={() => setBackdrop(v)}
+                  className={`w-8 h-8 rounded-lg border cursor-pointer ${cls} ${
+                    backdrop === v ? 'ring-2 ring-indigo-400 border-transparent' : 'border-neutral-700'
+                  }`}
+                />
+              ))}
+            </div>
           </div>
 
-          <div className="p-5 space-y-5 max-h-[720px] overflow-y-auto">
-            {/* File Upload Card */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-neutral-300">
-                  Upload Image
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowUrlInput(!showUrlInput)}
-                  className="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-medium"
-                >
-                  <Link className="w-3 h-3" />
-                  <span>{showUrlInput ? 'Hide URL input' : 'Load via URL'}</span>
-                </button>
-              </div>
-
-              {/* URL Load Input */}
-              {showUrlInput && (
-                <div className="flex gap-2 p-2 bg-neutral-950 border border-neutral-800 rounded-xl">
-                  <input
-                    type="url"
-                    placeholder="https://example.com/image.jpg"
-                    value={imageUrlToLoad}
-                    onChange={(e) => setImageUrlToLoad(e.target.value)}
-                    className="flex-1 bg-transparent text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none px-2"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleLoadFromUrl}
-                    className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg"
-                  >
-                    Load
-                  </button>
-                </div>
-              )}
-
-              {/* Interactive Drag & Drop Box with Direct Click Handler */}
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(true);
-                }}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(true);
-                }}
-                onDragLeave={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDragging(false);
-                }}
-                onDrop={handleDropOnZone}
-                className={`border-2 border-dashed rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer transition-all ${
-                  isDragging
-                    ? 'border-indigo-400 bg-indigo-950/30 ring-2 ring-indigo-500/20 scale-[1.01]'
-                    : 'border-neutral-800 hover:border-indigo-500/80 bg-neutral-950/60 hover:bg-neutral-950'
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={onDrop}
+            className={`relative flex items-center justify-center p-3 sm:p-6 min-h-[260px] ${backdropClass}`}
+          >
+            <div ref={wrapRef} className="relative inline-block max-w-full">
+              <canvas
+                ref={displayCanvasRef}
+                onPointerDown={onCanvasPointerDown}
+                onPointerMove={onCanvasPointerMove}
+                onPointerUp={endStroke}
+                onPointerCancel={endStroke}
+                className={`block max-w-full w-auto h-auto max-h-[52vh] lg:max-h-[560px] ${
+                  mode === 'brush' || mode === 'wand' ? 'cursor-crosshair' : ''
                 }`}
-              >
-                <div className="w-10 h-10 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-300 mb-2.5">
-                  <Upload className="w-5 h-5 text-indigo-400" />
-                </div>
-                <span className="text-xs font-bold text-neutral-200 text-center">
-                  {isDragging ? 'Release to upload image' : 'Click to browse or drop an image here'}
-                </span>
-                <span className="text-[11px] text-neutral-500 mt-1 text-center">
-                  Supports PNG, JPG, WebP, SVG, BMP · or paste with Ctrl+V
-                </span>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    fileInputRef.current?.click();
-                  }}
-                  className="mt-3.5 px-4 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                >
-                  <FileImage className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Choose Image File</span>
-                </button>
-              </div>
-
-              {/* Currently Loaded File Pill */}
-              {originalImage && (
-                <div className="flex items-center justify-between p-2.5 bg-neutral-950 border border-neutral-800/80 rounded-xl text-xs">
-                  <div className="flex items-center gap-2 overflow-hidden">
-                    <FileImage className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span className="font-semibold text-neutral-200 truncate">
-                      {imageName}
-                    </span>
-                    <span className="text-neutral-500 text-[11px]">
-                      {imageDimensions.width}×{imageDimensions.height}px
-                    </span>
-                    {imageSizeStr && (
-                      <span className="text-neutral-500 text-[11px] font-mono">
-                        ({imageSizeStr})
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold shrink-0 ml-2"
-                  >
-                    Change
-                  </button>
-                </div>
-              )}
-
-              {uploadError && (
-                <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-800/70 text-xs text-rose-300 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                  <span>{uploadError}</span>
-                </div>
-              )}
-            </div>
-
-            {/* ENGINE 0: Zero-Cut Text & Logo Isolator */}
-            {activeEngine === 'text-isolator' && (
-              <div className="space-y-4">
-                <div className="bg-neutral-950 p-4 rounded-xl border border-neutral-800 space-y-3.5">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 rounded-lg bg-cyan-500/10 text-cyan-400 shrink-0">
-                      <Type className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-100">
-                        Zero-Cut Text & Logo Separation
-                      </h4>
-                      <p className="text-[11px] text-neutral-400 mt-0.5">
-                        Extracts lettering and sharp text from solid white backgrounds with subpixel edge fidelity. Zero cut letters, zero white halos.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Primary 1-Click Extraction Buttons */}
-                  <div className="space-y-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={!originalImage}
-                      onClick={handleExtractText}
-                      className="w-full py-3 px-4 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/20 transition-all active:scale-98 cursor-pointer"
-                    >
-                      <Zap className="w-4 h-4 text-amber-300" />
-                      <span>Extract Text from White Background</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!originalImage}
-                      onClick={handleExtractAndCrop}
-                      className="w-full py-2.5 px-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <Crop className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Extract & Auto-Crop Text Bounds</span>
-                    </button>
-                  </div>
-
-                  {/* Sensitivity & Threshold */}
-                  <div className="pt-2 border-t border-neutral-900 space-y-3">
-                    <div>
-                      <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                        <span>White Background Threshold</span>
-                        <span className="font-mono">{textThreshold}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={75}
-                        max={99}
-                        value={textThreshold}
-                        onChange={(e) => setTextThreshold(parseInt(e.target.value, 10))}
-                        className="w-full accent-cyan-400"
-                      />
-                      <span className="text-[10px] text-neutral-500 mt-0.5 block">
-                        90–95% is optimal for sharp black text on white
-                      </span>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                        <span>Anti-Aliasing Edge Softness</span>
-                        <span className="font-mono">{textFeather}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={5}
-                        max={40}
-                        value={textFeather}
-                        onChange={(e) => setTextFeather(parseInt(e.target.value, 10))}
-                        className="w-full accent-cyan-400"
-                      />
-                    </div>
-
-                    {/* Pure Black Text Toggle */}
-                    <div className="flex items-center justify-between pt-1">
-                      <div>
-                        <span className="text-xs font-semibold text-neutral-300 block">
-                          Pure Solid Black Text (#000000)
-                        </span>
-                        <span className="text-[10px] text-neutral-500">
-                          Ensures rich, crisp black lettering without gray wash
-                        </span>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={textMakeSolidBlack}
-                        onChange={(e) => setTextMakeSolidBlack(e.target.checked)}
-                        className="rounded accent-cyan-500 w-4 h-4 cursor-pointer"
-                      />
-                    </div>
-
-                    {/* Recolor Option */}
-                    <div className="pt-2 border-t border-neutral-900 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-semibold text-neutral-300 block">
-                            Recolor Extracted Text
-                          </span>
-                          <span className="text-[10px] text-neutral-500">
-                            Turn into white text for dark shirts, posters & videos
-                          </span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={textRecolorEnabled}
-                          onChange={(e) => setTextRecolorEnabled(e.target.checked)}
-                          className="rounded accent-cyan-500 w-4 h-4 cursor-pointer"
-                        />
-                      </div>
-
-                      {textRecolorEnabled && (
-                        <div className="flex items-center gap-2 pt-1">
-                          {[
-                            { color: '#ffffff', label: 'White' },
-                            { color: '#000000', label: 'Black' },
-                            { color: '#f59e0b', label: 'Gold' },
-                            { color: '#ef4444', label: 'Red' },
-                            { color: '#06b6d4', label: 'Cyan' },
-                          ].map((c) => (
-                            <button
-                              key={c.color}
-                              type="button"
-                              onClick={() => setTextRecolor(c.color)}
-                              className={`w-7 h-7 rounded-lg border transition-all ${
-                                textRecolor === c.color
-                                  ? 'ring-2 ring-cyan-400 scale-110'
-                                  : 'border-neutral-700 opacity-80'
-                              }`}
-                              style={{ backgroundColor: c.color }}
-                              title={c.label}
-                            />
-                          ))}
-                          <input
-                            type="color"
-                            value={textRecolor}
-                            onChange={(e) => setTextRecolor(e.target.value)}
-                            className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer ml-1"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ENGINE 1: AI Auto Cutout */}
-            {activeEngine === 'ai' && (
-              <div className="space-y-4">
-                <div className="bg-neutral-950 p-4 rounded-xl border border-neutral-800 space-y-3">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-                      <Sparkles className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-100">
-                        Neural Foreground Segmentation
-                      </h4>
-                      <p className="text-[11px] text-neutral-400 mt-0.5">
-                        Client-side neural network detects subjects and produces ultra-clean transparent cutouts without uploading to remote servers.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isAiProcessing || !originalImage}
-                    onClick={handleRunAi}
-                    className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition-all active:scale-98 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {isAiProcessing ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Processing Cutout...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Scissors className="w-4 h-4" />
-                        <span>Remove Background with AI</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Progress Indicator */}
-                  {isAiProcessing && (
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex justify-between text-[11px] text-neutral-400 font-medium">
-                        <span>{aiStatusMessage || 'Processing...'}</span>
-                        <span className="font-mono">{Math.round(aiProgress * 100)}%</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-indigo-500 transition-all duration-300 rounded-full"
-                          style={{ width: `${Math.round(aiProgress * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {aiError && (
-                    <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-800/60 text-xs text-rose-300 flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                      <span>{aiError}</span>
-                    </div>
-                  )}
-
-                  {/* Lettering / Detail Recovery Helper */}
-                  <div className="pt-2 border-t border-neutral-900 flex items-center justify-between text-xs">
-                    <span className="text-[11px] text-neutral-400">
-                      Lettering or details cut off?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveEngine('brush');
-                        setBrushMode('restore');
-                        setBrushSize(20);
-                        setViewMode('cutout');
-                      }}
-                      className="text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1 bg-emerald-950/40 border border-emerald-800/60 px-2.5 py-1 rounded-lg"
-                    >
-                      <Paintbrush className="w-3 h-3" />
-                      <span>Brush & Restore Letters</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ENGINE 2: Magic Wand & Color Keying */}
-            {activeEngine === 'wand' && (
-              <div className="space-y-4">
-                <div className="bg-neutral-950 p-4 rounded-xl border border-neutral-800 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-100">
-                        Chroma Key & Magic Wand
-                      </h4>
-                      <p className="text-[11px] text-neutral-400">
-                        Click on the image to sample and erase that color
-                      </p>
-                    </div>
-                    {/* Color Swatch */}
-                    <div
-                      className="w-8 h-8 rounded-lg border border-neutral-700 shadow-inner"
-                      style={{
-                        backgroundColor: `rgb(${wandColor.r}, ${wandColor.g}, ${wandColor.b})`,
-                      }}
-                      title="Current sampled target color"
-                    />
-                  </div>
-
-                  {/* Tolerance Slider */}
-                  <div>
-                    <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                      <span>Color Tolerance</span>
-                      <span className="font-mono">{wandTolerance}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={90}
-                      value={wandTolerance}
-                      onChange={(e) => setWandTolerance(parseInt(e.target.value, 10))}
-                      className="w-full accent-indigo-500"
-                    />
-                  </div>
-
-                  {/* Feather Slider */}
-                  <div>
-                    <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                      <span>Edge Feathering</span>
-                      <span className="font-mono">{wandFeather}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={15}
-                      value={wandFeather}
-                      onChange={(e) => setWandFeather(parseInt(e.target.value, 10))}
-                      className="w-full accent-indigo-500"
-                    />
-                  </div>
-
-                  {/* Contiguous Toggle */}
-                  <div className="flex items-center justify-between pt-1">
-                    <div>
-                      <span className="text-xs font-semibold text-neutral-300 block">
-                        Contiguous Only
-                      </span>
-                      <span className="text-[11px] text-neutral-500">
-                        Only remove connected pixels from clicked point
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={wandContiguous}
-                      onChange={(e) => setWandContiguous(e.target.checked)}
-                      className="rounded accent-indigo-500 w-4 h-4 cursor-pointer"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleApplyWand(lastWandClick?.x, lastWandClick?.y)
-                    }
-                    className="w-full py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Wand2 className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Re-apply Magic Wand</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ENGINE 3: Manual Brush Eraser / Restore */}
-            {activeEngine === 'brush' && (
-              <div className="space-y-4">
-                <div className="bg-neutral-950 p-4 rounded-xl border border-neutral-800 space-y-3.5">
-                  <div>
-                    <h4 className="text-xs font-bold text-neutral-100">
-                      Precision Touch-up Brush
-                    </h4>
-                    <p className="text-[11px] text-neutral-400">
-                      Draw directly on preview canvas to erase or restore pixels
-                    </p>
-                  </div>
-
-                  {/* Erase vs Restore Toggle */}
-                  <div className="flex bg-neutral-900 p-1 rounded-lg border border-neutral-800">
-                    <button
-                      type="button"
-                      onClick={() => setBrushMode('erase')}
-                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                        brushMode === 'erase'
-                          ? 'bg-rose-600 text-white shadow-sm'
-                          : 'text-neutral-400 hover:text-neutral-200'
-                      }`}
-                    >
-                      Eraser Brush
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBrushMode('restore')}
-                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                        brushMode === 'restore'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-neutral-400 hover:text-neutral-200'
-                      }`}
-                    >
-                      Restore Brush
-                    </button>
-                  </div>
-
-                  {/* Brush Size */}
-                  <div>
-                    <div className="flex justify-between text-xs font-medium text-neutral-400 mb-1">
-                      <span>Brush Size</span>
-                      <span className="font-mono">{brushSize}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={4}
-                      max={120}
-                      value={brushSize}
-                      onChange={(e) => setBrushSize(parseInt(e.target.value, 10))}
-                      className="w-full accent-indigo-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Post-Processing Tools (Trimming, Defringe, Sticker Border) */}
-            <div className="space-y-3 pt-2 border-t border-neutral-800">
-              <label className="block text-xs font-bold text-neutral-300">
-                Enhancement Tools
-              </label>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleAutoTrim}
-                  className="p-2.5 bg-neutral-950 hover:bg-neutral-800 text-neutral-300 border border-neutral-800 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
-                  title="Crop out empty transparent padding surrounding the subject"
-                >
-                  <Crop className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Auto-Crop Edges</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDefringe}
-                  className="p-2.5 bg-neutral-950 hover:bg-neutral-800 text-neutral-300 border border-neutral-800 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
-                  title="Clean halo color fringing from transparent borders"
-                >
-                  <Flame className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Defringe Halo</span>
-                </button>
-              </div>
-
-              {/* Sticker Border Effect */}
-              <div className="bg-neutral-950 p-3.5 rounded-xl border border-neutral-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-bold text-neutral-200 block">
-                      Sticker Outline Border
-                    </span>
-                    <span className="text-[11px] text-neutral-400">
-                      Add crisp die-cut border around subject
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={hasStickerBorder}
-                    onChange={(e) => setHasStickerBorder(e.target.checked)}
-                    className="rounded accent-indigo-500 w-4 h-4 cursor-pointer"
-                  />
-                </div>
-
-                {hasStickerBorder && (
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <div className="flex justify-between text-xs text-neutral-400 mb-1">
-                        <span>Width</span>
-                        <span className="font-mono">{stickerWidth}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={2}
-                        max={30}
-                        value={stickerWidth}
-                        onChange={(e) => setStickerWidth(parseInt(e.target.value, 10))}
-                        className="w-full accent-indigo-500"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-xs text-neutral-400 block mb-1">
-                        Color
-                      </span>
-                      <input
-                        type="color"
-                        value={stickerColor}
-                        onChange={(e) => setStickerColor(e.target.value)}
-                        className="w-full h-8 rounded cursor-pointer bg-transparent border border-neutral-800"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Preview & Inspection Column */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
-            {/* Top Preview Toolbar */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-800 bg-neutral-950/70 text-xs">
-              {/* View Mode Tabs */}
-              <div className="flex items-center gap-1 bg-neutral-900 p-1 rounded-lg border border-neutral-800">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('split')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors flex items-center gap-1.5 ${
-                    viewMode === 'split'
-                      ? 'bg-neutral-800 text-white'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  <ArrowRightLeft className="w-3 h-3" />
-                  <span>Split Slider</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('cutout')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
-                    viewMode === 'cutout'
-                      ? 'bg-neutral-800 text-white'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  Cutout Only
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('original')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
-                    viewMode === 'original'
-                      ? 'bg-neutral-800 text-white'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  Original
-                </button>
-              </div>
-
-              {/* Backdrop switcher to verify transparency */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-neutral-500 text-[11px] mr-1 hidden sm:inline">
-                  Backdrop:
-                </span>
-                <button
-                  type="button"
-                  title="Dark Checkerboard"
-                  onClick={() => setBackdrop('check-dark')}
-                  className={`w-6 h-6 rounded-md border checkerboard-dark transition-all ${
-                    backdrop === 'check-dark'
-                      ? 'ring-2 ring-indigo-500 border-white'
-                      : 'border-neutral-700 opacity-70 hover:opacity-100'
-                  }`}
-                />
-                <button
-                  type="button"
-                  title="Light Checkerboard"
-                  onClick={() => setBackdrop('check-light')}
-                  className={`w-6 h-6 rounded-md border checkerboard-light transition-all ${
-                    backdrop === 'check-light'
-                      ? 'ring-2 ring-indigo-500 border-white'
-                      : 'border-neutral-700 opacity-70 hover:opacity-100'
-                  }`}
-                />
-                <button
-                  type="button"
-                  title="Solid White Backdrop"
-                  onClick={() => setBackdrop('white')}
-                  className={`w-6 h-6 rounded-md border bg-white transition-all ${
-                    backdrop === 'white'
-                      ? 'ring-2 ring-indigo-500 border-neutral-400'
-                      : 'border-neutral-700 opacity-70 hover:opacity-100'
-                  }`}
-                />
-                <button
-                  type="button"
-                  title="Solid Black Backdrop"
-                  onClick={() => setBackdrop('black')}
-                  className={`w-6 h-6 rounded-md border bg-neutral-950 transition-all ${
-                    backdrop === 'black'
-                      ? 'ring-2 ring-indigo-500 border-neutral-500'
-                      : 'border-neutral-700 opacity-70 hover:opacity-100'
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* Canvas Viewport (Supports Dropping Image Directly onto it) */}
-            <div
-              ref={splitContainerRef}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const file = e.dataTransfer.files?.[0];
-                if (file) processFile(file);
-              }}
-              onMouseMove={handleSplitMouseMove}
-              onMouseUp={() => {
-                isDraggingSplitRef.current = false;
-                setIsDrawing(false);
-              }}
-              onMouseLeave={() => {
-                isDraggingSplitRef.current = false;
-                setIsDrawing(false);
-              }}
-              className={`relative min-h-[420px] max-h-[560px] p-6 flex items-center justify-center overflow-hidden select-none ${
-                backdrop === 'check-light'
-                  ? 'checkerboard-light'
-                  : backdrop === 'check-dark'
-                  ? 'checkerboard-dark'
-                  : backdrop === 'white'
-                  ? 'bg-white'
-                  : 'bg-neutral-950'
-              }`}
-            >
-              {/* Split view mode container */}
-              {viewMode === 'split' && originalImage && (
-                <div className="relative max-w-full max-h-[480px] flex items-center justify-center">
-                  {/* Background: Original Image */}
-                  <img
-                    src={originalImage.src}
-                    alt="Original"
-                    className="max-w-full max-h-[480px] h-auto object-contain pointer-events-none select-none rounded shadow-sm"
-                  />
-
-                  {/* Foreground: Cutout with clip-path based on split slider */}
+                style={{ touchAction: mode === 'brush' ? 'none' : 'manipulation' }}
+              />
+              {viewMode === 'compare' && (
+                <>
                   <div
-                    className="absolute inset-0 overflow-hidden flex items-center justify-center pointer-events-none"
-                    style={{
-                      clipPath: `polygon(0 0, ${splitPos}% 0, ${splitPos}% 100%, 0 100%)`,
+                    role="slider"
+                    aria-label="Compare cutout and original"
+                    aria-valuenow={splitPos}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowLeft') setSplitPos((p) => Math.max(0, p - 5));
+                      if (e.key === 'ArrowRight') setSplitPos((p) => Math.min(100, p + 5));
                     }}
+                    onPointerDown={onHandlePointerDown}
+                    onPointerMove={onHandlePointerMove}
+                    className="absolute top-0 bottom-0 w-11 -translate-x-1/2 cursor-ew-resize z-10 flex justify-center"
+                    style={{ left: `${splitPos}%`, touchAction: 'none' }}
                   >
-                    <canvas
-                      ref={displayCanvasRef}
-                      className="max-w-full max-h-[480px] h-auto object-contain pointer-events-auto"
-                      onClick={handleCanvasClick}
-                      onMouseDown={() => setIsDrawing(true)}
-                      onMouseMove={handleBrushMove}
-                    />
-                  </div>
-
-                  {/* Split divider line & handle */}
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-white cursor-ew-resize z-20 shadow-md"
-                    style={{ left: `${splitPos}%` }}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      isDraggingSplitRef.current = true;
-                    }}
-                  >
-                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 bg-white text-neutral-900 rounded-full shadow-lg flex items-center justify-center text-[10px] font-bold border border-neutral-300">
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <div className="w-0.5 h-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.6)]" />
+                    <div className="absolute top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-neutral-900 shadow-lg flex items-center justify-center text-xs font-bold">
+                      ⇆
                     </div>
                   </div>
-
-                  {/* Badges for side labels */}
-                  <div className="absolute bottom-3 left-3 bg-neutral-900/80 backdrop-blur text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow pointer-events-none">
-                    Transparent Cutout
-                  </div>
-                  <div className="absolute bottom-3 right-3 bg-neutral-900/80 backdrop-blur text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow pointer-events-none">
+                  <span className="absolute bottom-2 left-2 text-[11px] font-semibold bg-neutral-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
+                    Cutout
+                  </span>
+                  <span className="absolute bottom-2 right-2 text-[11px] font-semibold bg-neutral-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
                     Original
-                  </div>
-                </div>
-              )}
-
-              {/* Cutout only view */}
-              {viewMode === 'cutout' && (
-                <canvas
-                  ref={displayCanvasRef}
-                  className="max-w-full max-h-[480px] h-auto object-contain cursor-crosshair drop-shadow-sm select-none"
-                  onClick={handleCanvasClick}
-                  onMouseDown={() => setIsDrawing(true)}
-                  onMouseMove={handleBrushMove}
-                />
-              )}
-
-              {/* Original only view */}
-              {viewMode === 'original' && originalImage && (
-                <img
-                  src={originalImage.src}
-                  alt="Original"
-                  className="max-w-full max-h-[480px] h-auto object-contain select-none"
-                />
+                  </span>
+                </>
               )}
             </div>
-
-            {/* Bottom Action & History Bar */}
-            <div className="p-4 bg-neutral-950 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={historyStep <= 0}
-                  className="p-2 text-neutral-400 hover:text-white disabled:opacity-30 disabled:hover:text-neutral-400 bg-neutral-900 border border-neutral-800 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
-                  title="Undo last change"
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={historyStep >= history.length - 1}
-                  className="p-2 text-neutral-400 hover:text-white disabled:opacity-30 disabled:hover:text-neutral-400 bg-neutral-900 border border-neutral-800 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
-                  title="Redo change"
-                >
-                  <Redo2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="px-3 py-2 text-xs font-semibold text-neutral-400 hover:text-neutral-200 bg-neutral-900 border border-neutral-800 rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset</span>
-                </button>
-
-                <div className="text-xs text-neutral-500 font-mono hidden sm:inline ml-2">
-                  {imageDimensions.width} × {imageDimensions.height} px
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="px-4 py-2.5 text-xs font-semibold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/80 rounded-xl transition-all flex items-center gap-2 active:scale-95"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-4 h-4 text-emerald-400" />
-                      <span className="text-emerald-400">Copied Cutout!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4 text-neutral-400" />
-                      <span>Copy PNG</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-lg shadow-indigo-600/25 transition-all flex items-center gap-2 active:scale-95"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Download Cutout PNG</span>
-                </button>
-              </div>
-            </div>
+            {mode === 'brush' && (
+              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-neutral-900/85 text-white px-3 py-1 rounded-full pointer-events-none">
+                {brushMode === 'erase' ? 'Draw to erase' : 'Draw to bring back'}
+              </span>
+            )}
+            {mode === 'wand' && (
+              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-neutral-900/85 text-white px-3 py-1 rounded-full pointer-events-none">
+                Tap a colour to remove it
+              </span>
+            )}
           </div>
 
-          {/* Quick Guidance Info */}
-          <div className="p-3.5 rounded-xl bg-neutral-900/60 border border-neutral-800/80 text-xs text-neutral-400 flex items-start gap-3">
-            <span className="text-indigo-400 font-bold">Fast Upload:</span>
-            <span>
-              You can click <strong>Choose Image File</strong>, drag any photo straight onto the canvas, or press <strong>Ctrl+V / Cmd+V</strong> after copying any picture.
+          <div className="p-3 border-t border-neutral-800 flex flex-wrap items-center gap-2">
+            <Button variant="ghost" className="px-3" aria-label="Undo" onClick={() => restoreStep(stepRef.current - 1)} disabled={!canUndo}>
+              <Undo2 className="w-4 h-4" />
+            </Button>
+            <Button variant="ghost" className="px-3" aria-label="Redo" onClick={() => restoreStep(stepRef.current + 1)} disabled={!canRedo}>
+              <Redo2 className="w-4 h-4" />
+            </Button>
+            <Button variant="ghost" className="px-3" onClick={handleReset}>
+              <RotateCcw className="w-4 h-4" />
+              <span className="hidden sm:inline">Reset</span>
+            </Button>
+            <span className="text-xs text-neutral-500 font-mono hidden md:inline">
+              {dims.width + stickerPad * 2}×{dims.height + stickerPad * 2}px
             </span>
+            <div className="flex-1" />
+            {canCopyImages() && (
+              <Button variant="secondary" onClick={handleCopy}>
+                {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            )}
+            <Button variant="primary" onClick={handleSave} disabled={saving} className="flex-1 sm:flex-none">
+              {touch && canShareFiles() ? <Share2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+              {touch && canShareFiles() ? 'Save / Share' : 'Download'}
+            </Button>
           </div>
         </div>
+        {error && (
+          <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/70 text-sm text-rose-200 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="flex-1">{error}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setError(null)} className="p-1 -m-1 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Controls */}
+      <div className="lg:col-span-5 lg:order-1 bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-5">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span className="font-semibold text-neutral-200 truncate">{imageName}</span>
+          <div className="flex items-center gap-1 shrink-0">
+            <Button variant="ghost" className="px-3" onClick={() => fileInputRef.current?.click()}>
+              <ImagePlus className="w-4 h-4" />
+              New
+            </Button>
+            <Button variant="ghost" className="px-3" aria-label="Close image" onClick={closeImage}>
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+        {wasDownscaled && (
+          <p className="text-xs text-neutral-500 -mt-3">Large image scaled to {MAX_SIDE}px on the longest side.</p>
+        )}
+
+        <Segmented<Mode>
+          ariaLabel="Removal method"
+          value={mode}
+          onChange={pickMode}
+          size="lg"
+          options={[
+            { value: 'ai', label: (<><Sparkles className="w-4 h-4" />Auto</>) },
+            { value: 'white', label: (<><Type className="w-4 h-4" />White</>) },
+            { value: 'wand', label: (<><Wand2 className="w-4 h-4" />Wand</>) },
+            { value: 'brush', label: (<><Paintbrush className="w-4 h-4" />Brush</>) },
+          ]}
+        />
+
+        {mode === 'ai' && (
+          <Panel>
+            <p className="text-sm text-neutral-400">
+              AI finds the subject and removes everything else. Best for people, products and photos.
+            </p>
+            <Button variant="primary" className="w-full" onClick={runAi} disabled={aiBusy}>
+              {aiBusy ? (
+                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+              ) : (
+                <Scissors className="w-4 h-4" />
+              )}
+              {aiBusy ? 'Working…' : 'Remove background'}
+            </Button>
+            {aiBusy && (
+              <div className="space-y-1.5" aria-live="polite">
+                <div className="flex justify-between text-xs text-neutral-400">
+                  <span>{aiStatus}</span>
+                  <span className="font-mono">{Math.round(aiProgress * 100)}%</span>
+                </div>
+                <div className="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                  <div className="h-full bg-indigo-500 transition-all duration-300" style={{ width: `${Math.round(aiProgress * 100)}%` }} />
+                </div>
+              </div>
+            )}
+            <p className="text-xs text-neutral-500">
+              First use downloads the AI model (a large one-off download — Wi-Fi recommended). Text or a logo on white? Use{' '}
+              <button type="button" className="underline text-neutral-300 cursor-pointer" onClick={() => pickMode('white')}>
+                White
+              </button>{' '}
+              for sharper letters. Bits missing? Fix them with{' '}
+              <button
+                type="button"
+                className="underline text-neutral-300 cursor-pointer"
+                onClick={() => {
+                  setBrushMode('restore');
+                  pickMode('brush');
+                }}
+              >
+                Brush → Restore
+              </button>
+              .
+            </p>
+          </Panel>
+        )}
+
+        {mode === 'white' && (
+          <Panel>
+            <p className="text-sm text-neutral-400">
+              For text, logos and line art on a plain background. Keeps every thin stroke.
+            </p>
+            <Segmented<'white' | 'black'>
+              ariaLabel="Background colour"
+              value={textBgMode}
+              onChange={setTextBgMode}
+              options={[
+                { value: 'white', label: 'On white' },
+                { value: 'black', label: 'On black' },
+              ]}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="primary" onClick={() => runWhite(false)}>
+                <Eraser className="w-4 h-4" />
+                Remove
+              </Button>
+              <Button variant="secondary" onClick={() => runWhite(true)}>
+                <Crop className="w-4 h-4" />
+                Remove + crop
+              </Button>
+            </div>
+            <Slider label="Strength" value={textThreshold} min={75} max={99} unit="%" onChange={setTextThreshold} hint="90–95% suits sharp text" />
+            <Slider label="Edge softness" value={textFeather} min={5} max={40} unit="%" onChange={setTextFeather} />
+            <Toggle
+              label={textBgMode === 'white' ? 'Make text solid black' : 'Make text solid'}
+              hint="Removes the grey wash from scans and photos"
+              checked={textMakeSolid}
+              onChange={setTextMakeSolid}
+            />
+            <Toggle label="Recolour text" hint="E.g. white text for dark garments" checked={textRecolorOn} onChange={setTextRecolorOn} />
+            {textRecolorOn && (
+              <Swatches label="Text colour" value={textRecolor} onChange={setTextRecolor} colors={['#ffffff', '#000000', '#d4af37', '#e11d48', '#2563eb']} />
+            )}
+            <p className="text-xs text-neutral-500">Change a setting, then press Remove again.</p>
+          </Panel>
+        )}
+
+        {mode === 'wand' && (
+          <Panel>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-neutral-400">Tap a colour on the image to remove it.</p>
+              <span
+                className="w-9 h-9 rounded-lg border border-neutral-700 shrink-0"
+                style={{ backgroundColor: `rgb(${wandColor.r},${wandColor.g},${wandColor.b})` }}
+                title="Last colour picked"
+              />
+            </div>
+            <Slider label="Tolerance" value={wandTolerance} min={1} max={90} unit="%" onChange={setWandTolerance} />
+            <Slider label="Edge softness" value={wandFeather} min={0} max={15} onChange={setWandFeather} />
+            <Toggle label="Connected area only" hint="Off = remove that colour everywhere" checked={wandContiguous} onChange={setWandContiguous} />
+          </Panel>
+        )}
+
+        {mode === 'brush' && (
+          <Panel>
+            <Segmented<'erase' | 'restore'>
+              ariaLabel="Brush"
+              value={brushMode}
+              onChange={setBrushMode}
+              options={[
+                { value: 'erase', label: 'Erase' },
+                { value: 'restore', label: 'Restore' },
+              ]}
+            />
+            <Slider label="Brush size" value={brushSize} min={6} max={90} unit="px" onChange={setBrushSize} />
+            <p className="text-xs text-neutral-500">Tip: zoom the page with two fingers for fine detail.</p>
+          </Panel>
+        )}
+
+        <Panel title="Finish">
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" onClick={handleAutoCrop}>
+              <Crop className="w-4 h-4" />
+              Crop to fit
+            </Button>
+            <Button variant="secondary" onClick={handleDefringe}>
+              <Sparkles className="w-4 h-4" />
+              Clean edges
+            </Button>
+          </div>
+          <Toggle label="Sticker outline" hint="Die-cut border around the subject" checked={sticker} onChange={setSticker} />
+          {sticker && (
+            <div className="space-y-3">
+              <Slider label="Outline width" value={stickerWidth} min={2} max={30} unit="px" onChange={setStickerWidth} />
+              <Swatches label="Outline colour" value={stickerColor} onChange={setStickerColor} colors={['#ffffff', '#000000', '#facc15', '#ef4444']} />
+            </div>
+          )}
+        </Panel>
       </div>
     </div>
   );

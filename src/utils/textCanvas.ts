@@ -43,6 +43,11 @@ export interface TextOptions {
   strokeColor: string;
   strokeWidth: number;
 
+  // Second, outer outline (varsity / sticker look)
+  hasOuterStroke: boolean;
+  outerStrokeColor: string;
+  outerStrokeWidth: number;
+
   // Shadow / Glow
   hasShadow: boolean;
   shadowColor: string;
@@ -80,7 +85,7 @@ export const DEFAULT_TEXT_OPTIONS: TextOptions = {
   text: 'ALPHA STUDIO',
   fontFamily: 'Archivo Black',
   fontSize: 72,
-  fontWeight: '700',
+  fontWeight: '400',
   fontStyle: 'normal',
   textAlign: 'center',
   orientation: 'horizontal',
@@ -98,6 +103,10 @@ export const DEFAULT_TEXT_OPTIONS: TextOptions = {
   hasStroke: false,
   strokeColor: '#0A0A0A',
   strokeWidth: 4,
+
+  hasOuterStroke: false,
+  outerStrokeColor: '#F2F2F7',
+  outerStrokeWidth: 4,
 
   hasShadow: false,
   shadowColor: 'rgba(0, 0, 0, 0.55)',
@@ -181,6 +190,8 @@ interface HorizontalLineMetric {
   totalAdvance: number;
   maxAscent: number;
   maxDescent: number;
+  /** Draw the line in one call (keeps kerning and joined script letters) */
+  whole?: boolean;
 }
 
 interface VerticalSlot {
@@ -392,6 +403,8 @@ function computeLayout(
         }
       }
 
+      const whole = options.letterSpacing === 0;
+      if (whole) advance = ctx.measureText(line).width;
       if (advance > maxLineW) maxLineW = advance;
       lines.push({
         text: line,
@@ -399,6 +412,7 @@ function computeLayout(
         totalAdvance: advance,
         maxAscent: lineAsc,
         maxDescent: lineDesc,
+        whole,
       });
     }
 
@@ -453,9 +467,13 @@ function computeLayout(
   const frameTotalH =
     contentH + actualFramePad * 2 + specHeaderBand + specFooterBand;
 
+  const strokeBound =
+    actualStrokeWidth +
+    (options.hasOuterStroke ? options.outerStrokeWidth * renderScale * 2 : 0);
+
   const outerPadLeft = Math.ceil(
     actualPadding +
-      actualStrokeWidth +
+      strokeBound +
       actualFrameStroke +
       crosshairExtra +
       embossPad +
@@ -467,7 +485,7 @@ function computeLayout(
 
   const outerPadRight = Math.ceil(
     actualPadding +
-      actualStrokeWidth +
+      strokeBound +
       actualFrameStroke +
       crosshairExtra +
       embossPad +
@@ -481,7 +499,7 @@ function computeLayout(
 
   const outerPadTop = Math.ceil(
     actualPadding +
-      actualStrokeWidth +
+      strokeBound +
       actualFrameStroke +
       crosshairExtra +
       embossPad +
@@ -493,7 +511,7 @@ function computeLayout(
 
   const outerPadBottom = Math.ceil(
     actualPadding +
-      actualStrokeWidth +
+      strokeBound +
       actualFrameStroke +
       crosshairExtra +
       embossPad +
@@ -939,6 +957,22 @@ function drawTypographyPass(
     const baselineY = firstBaselineY + lineIdx * layout.actualLineHeight;
     let currentX = startX;
 
+    if (lm.whole) {
+      if (doStroke && strokeWidth > 0) {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = strokeWidth;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeText(lm.text, startX, baselineY);
+      }
+      if (doFill) {
+        ctx.fillStyle = fillStyle;
+        ctx.fillText(lm.text, startX, baselineY);
+      }
+      return;
+    }
+
     for (let c = 0; c < lm.chars.length; c++) {
       const g = lm.chars[c];
 
@@ -1034,7 +1068,23 @@ export function renderTextToCanvas(options: TextOptions): HTMLCanvasElement {
     ctx.restore();
   }
 
-  // 3. Draw Technical Frame / Stamp
+  // 3. Outer outline (sits behind the main stroke and fill)
+  if (options.hasOuterStroke && options.outerStrokeWidth > 0) {
+    drawTypographyPass(
+      ctx,
+      layout,
+      options,
+      0,
+      0,
+      false,
+      '',
+      true,
+      layout.actualStrokeWidth + options.outerStrokeWidth * renderScale * 2,
+      options.outerStrokeColor
+    );
+  }
+
+  // 3b. Draw Technical Frame / Stamp
   drawTechnicalFrame(ctx, layout, options, frameInkStyle, renderScale);
 
   // 4. Draw Primary Crisp Typography Pass
