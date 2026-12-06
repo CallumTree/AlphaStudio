@@ -1,0 +1,6 @@
+{
+  "name": "AlphaStudio - Transparent PNG & Background Remover",
+  "description": "Create high-resolution transparent text PNGs and remove image backgrounds with AI cutout, magic wand, and eraser brush tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
