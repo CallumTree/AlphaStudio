@@ -4,22 +4,13 @@ import {
   TextOptions,
   DEFAULT_TEXT_OPTIONS,
   TechnicalFrameStyle,
+  Style3D,
   renderTextToCanvas,
   exportTextToSVG,
 } from '../utils/textCanvas';
-import {
-  PRESETS,
-  PRESET_CATEGORIES,
-  FONT_GROUPS,
-  WEIGHT_LABELS,
-  Preset,
-  PresetCategory,
-  PreviewBackdrop,
-  weightsFor,
-  nearestWeight,
-  loadMyStyles,
-  saveMyStyles,
-} from '../utils/presets';
+import { PRESETS, PRESET_CATEGORIES, Preset, PresetCategory, PreviewBackdrop, loadMyStyles, saveMyStyles } from '../utils/presets';
+import { WEIGHT_LABELS, weightsFor, nearestWeight, ensureFont } from '../utils/fonts';
+import { FontPicker } from './FontPicker';
 import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, downloadBlob, slugify } from '../utils/exportImage';
 import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
 
@@ -40,6 +31,27 @@ const FRAMES: { id: TechnicalFrameStyle; label: string }[] = [
   { id: 'crosshairs', label: 'Crosshairs' },
   { id: 'spec-stamp', label: 'Spec stamp' },
 ];
+
+const STYLES_3D: { id: Style3D; label: string }[] = [
+  { id: 'block', label: 'Block' },
+  { id: 'shaded', label: 'Shaded' },
+  { id: 'long', label: 'Long shadow' },
+  { id: 'echo', label: 'Stacked' },
+  { id: 'outline-echo', label: 'Echo lines' },
+];
+
+const DIRECTIONS = [
+  { angle: 0, arrow: '→', label: 'Right' },
+  { angle: 45, arrow: '↘', label: 'Down right' },
+  { angle: 90, arrow: '↓', label: 'Down' },
+  { angle: 135, arrow: '↙', label: 'Down left' },
+  { angle: 180, arrow: '←', label: 'Left' },
+  { angle: 225, arrow: '↖', label: 'Up left' },
+  { angle: 270, arrow: '↑', label: 'Up' },
+  { angle: 315, arrow: '↗', label: 'Up right' },
+];
+
+const COLOURS_3D = ['#0A0A0A', '#1C1C1E', '#6B7280', '#F2F2F7', '#B91C1C', '#F97316', '#DB2777', '#1D4ED8', '#7A5200', '#16A34A'];
 
 type ExportSize = '1' | '2' | '4' | '10in' | '12in';
 const EXPORT_SIZES: { value: ExportSize; label: string }[] = [
@@ -101,13 +113,10 @@ export function TransparentTextStudio() {
   useEffect(() => {
     let alive = true;
     draw();
-    const spec = `${options.fontStyle} ${options.fontWeight} 40px "${options.fontFamily}"`;
     Promise.all([
-      document.fonts?.load(spec),
-      options.frameStyle === 'spec-stamp' ? document.fonts?.load('600 16px "JetBrains Mono"') : null,
-    ])
-      .catch(() => undefined)
-      .then(() => alive && draw());
+      ensureFont(options.fontFamily, options.fontWeight, options.fontStyle),
+      options.frameStyle === 'spec-stamp' ? ensureFont('JetBrains Mono', 600) : null,
+    ]).then(() => alive && draw());
     return () => {
       alive = false;
     };
@@ -155,6 +164,8 @@ export function TransparentTextStudio() {
 
   // SVG only matches the PNG for plain styles
   const svgSupported =
+    options.fillType !== 'chrome' &&
+    options.fillType !== 'gold' &&
     !options.curved &&
     !options.siliconeEmboss &&
     !options.has3D &&
@@ -199,6 +210,10 @@ export function TransparentTextStudio() {
   };
 
   const shownPresets = category === 'mine' ? myStyles : PRESETS.filter((p) => p.category === category);
+  useEffect(() => {
+    shownPresets.forEach((p) => p.options.fontFamily && ensureFont(p.options.fontFamily, p.options.fontWeight ?? 400));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category, myStyles]);
   const backdropClass = BACKDROPS.find((b) => b.id === backdrop)?.className ?? 'checkerboard-dark';
   const isGarment = !backdrop.startsWith('check');
   const isVertical = options.orientation === 'vertical-spine';
@@ -359,11 +374,20 @@ export function TransparentTextStudio() {
                         fontStyle: o.fontStyle,
                         letterSpacing: `${Math.min(o.letterSpacing, 12) / 6}px`,
                         textTransform: o.textTransform === 'none' ? 'none' : o.textTransform,
-                        color: o.fillType === 'outline-only' ? 'transparent' : o.fillType === 'gradient-linear' ? o.gradientStart : o.fillColor,
+                        color:
+                          o.fillType === 'outline-only'
+                            ? 'transparent'
+                            : o.fillType === 'gradient-linear'
+                            ? o.gradientStart
+                            : o.fillType === 'chrome'
+                            ? '#D4D7DC'
+                            : o.fillType === 'gold'
+                            ? '#E8B84A'
+                            : o.fillColor,
                         WebkitTextStroke:
                           o.fillType === 'outline-only' || o.hasStroke
                             ? `1px ${o.strokeColor}`
-                            : isDark(o.fillColor) && !(p.backdrop ?? '').includes('grey')
+                            : o.fillType === 'solid' && isDark(o.fillColor) && !(p.backdrop ?? '').includes('grey')
                             ? '1px #6b6b70'
                             : undefined,
                         textShadow: o.hasShadow ? `2px 2px 0 ${o.shadowColor}` : undefined,
@@ -419,28 +443,12 @@ export function TransparentTextStudio() {
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
-                  <label htmlFor="font-select" className="block text-[13px] text-neutral-300 mb-1">
-                    Font
-                  </label>
-                  <select
-                    id="font-select"
+                  <span className="block text-[13px] text-neutral-300 mb-1">Font</span>
+                  <FontPicker
                     value={options.fontFamily}
-                    onChange={(e) => {
-                      const f = e.target.value;
-                      setOptions((prev) => ({ ...prev, fontFamily: f, fontWeight: nearestWeight(f, prev.fontWeight) }));
-                    }}
-                    className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm text-neutral-100 focus:outline-none focus:border-indigo-500"
-                  >
-                    {FONT_GROUPS.map((g) => (
-                      <optgroup key={g.label} label={g.label}>
-                        {g.fonts.map((f) => (
-                          <option key={f.name} value={f.name}>
-                            {f.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                    sampleText={options.text}
+                    onChange={(f) => setOptions((prev) => ({ ...prev, fontFamily: f, fontWeight: nearestWeight(f, prev.fontWeight) }))}
+                  />
                 </div>
                 <div>
                   <label htmlFor="weight-select" className="block text-[13px] text-neutral-300 mb-1">
@@ -518,7 +526,9 @@ export function TransparentTextStudio() {
                 onChange={(v) => setOptions((p) => ({ ...p, fillType: v, hasStroke: v === 'outline-only' ? true : p.hasStroke }))}
                 options={[
                   { value: 'solid', label: 'Solid' },
-                  { value: 'gradient-linear', label: 'Gradient' },
+                  { value: 'gradient-linear', label: 'Fade' },
+                  { value: 'chrome', label: 'Chrome' },
+                  { value: 'gold', label: 'Gold' },
                   { value: 'outline-only', label: 'Outline' },
                 ]}
               />
@@ -633,12 +643,65 @@ export function TransparentTextStudio() {
               </div>
 
               <div className="border-t border-neutral-800 pt-4 space-y-3">
-                <Toggle label="3D block" checked={options.has3D} onChange={(v) => set('has3D', v)} />
+                <Toggle label="3D" hint="Extrusion, long shadow and stacked styles" checked={options.has3D} onChange={(v) => set('has3D', v)} />
                 {options.has3D && (
-                  <>
-                    <Slider label="Depth" value={options.depth3D} min={1} max={20} unit="px" onChange={(v) => set('depth3D', v)} />
-                    <Swatches label="3D colour" value={options.color3D} colors={['#1C1C1E', '#0B1E4B', '#B91C1C', '#7C2D12']} onChange={(c) => set('color3D', c)} />
-                  </>
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-3 gap-2" role="group" aria-label="3D style">
+                      {STYLES_3D.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          aria-pressed={options.style3D === st.id}
+                          onClick={() => set('style3D', st.id)}
+                          className={`min-h-11 rounded-xl text-[13px] font-semibold border cursor-pointer ${
+                            options.style3D === st.id
+                              ? 'bg-neutral-800 border-indigo-400 text-white'
+                              : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div>
+                      <span className="block text-[13px] text-neutral-300 mb-1">Direction</span>
+                      <div className="grid grid-cols-8 gap-1" role="group" aria-label="3D direction">
+                        {DIRECTIONS.map((d) => (
+                          <button
+                            key={d.angle}
+                            type="button"
+                            aria-label={d.label}
+                            aria-pressed={options.angle3D === d.angle}
+                            onClick={() => set('angle3D', d.angle)}
+                            className={`h-10 rounded-lg text-lg border cursor-pointer ${
+                              options.angle3D === d.angle ? 'bg-white text-neutral-950 border-white' : 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                            }`}
+                          >
+                            {d.arrow}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <Slider
+                      label={options.style3D === 'echo' || options.style3D === 'outline-echo' ? 'Gap' : options.style3D === 'long' ? 'Length' : 'Depth'}
+                      value={options.depth3D}
+                      min={1}
+                      max={30}
+                      unit="px"
+                      onChange={(v) => set('depth3D', v)}
+                    />
+                    {(options.style3D === 'echo' || options.style3D === 'outline-echo') && (
+                      <Slider label="Copies" value={options.layers3D} min={1} max={8} onChange={(v) => set('layers3D', v)} />
+                    )}
+                    <Panel title={options.style3D === 'shaded' ? 'Near colour' : options.style3D === 'echo' ? 'Colour 1' : 'Colour'}>
+                      <Swatches label="3D colour" value={options.color3D} colors={COLOURS_3D} onChange={(c) => set('color3D', c)} />
+                    </Panel>
+                    {(options.style3D === 'shaded' || options.style3D === 'echo') && (
+                      <Panel title={options.style3D === 'shaded' ? 'Far colour' : 'Colour 2'}>
+                        <Swatches label="Second 3D colour" value={options.color3DEnd} colors={COLOURS_3D} onChange={(c) => set('color3DEnd', c)} />
+                      </Panel>
+                    )}
+                  </div>
                 )}
               </div>
 

@@ -2,7 +2,7 @@
 
 Transparent text and background removal for print and merch. Runs entirely in the browser — nothing is uploaded.
 
-- **Text** — 20+ styles in five categories (Streetwear, Luxury, Vintage, Script, Sport) plus "My styles" saved on the device. Export as a transparent PNG at 1×/2×/4× or by print width (10″/12″ at 300 dpi), or as an editable SVG for plain styles.
+- **Text** — 138 free-for-commercial-use fonts in 13 categories, 30+ styles in six categories (Streetwear, 3D & chrome, Luxury, Vintage, Script, Sport), 3D effects (block, shaded, long shadow, stacked, echo lines) and chrome/gold fills, plus "My styles" saved on the device. Export as a transparent PNG at 1×/2×/4× or by print width (10″/12″ at 300 dpi), or as an editable SVG for plain styles.
 - **Cutout** — AI background removal, white/black background removal for text and logos, magic wand, erase/restore brush, crop, edge clean-up and sticker outline.
 
 ## Run locally

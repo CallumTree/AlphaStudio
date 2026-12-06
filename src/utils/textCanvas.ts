@@ -1,3 +1,5 @@
+import { googleFontUrl } from './fonts';
+
 /**
  * AlphaStudio - Luxury Streetwear & Brutalist Apparel Print-Prep Typography Engine
  * Supports:
@@ -18,6 +20,8 @@ export type TechnicalFrameStyle =
   | 'crosshairs'
   | 'spec-stamp';
 
+export type Style3D = 'block' | 'shaded' | 'long' | 'echo' | 'outline-echo';
+
 export interface TextOptions {
   text: string;
   fontFamily: string;
@@ -32,7 +36,7 @@ export interface TextOptions {
   padding: number; // 20 to 120 px at 1x
 
   // Fill
-  fillType: 'solid' | 'gradient-linear' | 'gradient-radial' | 'outline-only';
+  fillType: 'solid' | 'gradient-linear' | 'gradient-radial' | 'outline-only' | 'chrome' | 'gold';
   fillColor: string;
   gradientStart: string;
   gradientEnd: string;
@@ -57,8 +61,14 @@ export interface TextOptions {
 
   // 3D Depth
   has3D: boolean;
-  depth3D: number;
+  /** block = solid extrusion, shaded = fades to color3DEnd, long = long flat shadow,
+   *  echo = stacked copies alternating colours, outline-echo = stacked outlines */
+  style3D: Style3D;
+  depth3D: number; // extrusion depth, or gap between copies for echo styles
+  angle3D: number; // direction in degrees, 45 = down-right
+  layers3D: number; // copies for echo styles
   color3D: string;
+  color3DEnd: string;
 
   // 3D Silicone / High-Density Tonal Emboss
   siliconeEmboss: boolean;
@@ -115,8 +125,12 @@ export const DEFAULT_TEXT_OPTIONS: TextOptions = {
   shadowOffsetY: 8,
 
   has3D: false,
+  style3D: 'block',
   depth3D: 6,
+  angle3D: 45,
+  layers3D: 3,
   color3D: '#1C1C1E',
+  color3DEnd: '#6B7280',
 
   siliconeEmboss: false,
 
@@ -267,7 +281,10 @@ function computeLayout(
   const actualShadowOffsetY = options.hasShadow
     ? options.shadowOffsetY * renderScale
     : 0;
-  const actual3DDepth = options.has3D ? options.depth3D * renderScale : 0;
+  const actual3DDepth = options.has3D ? reach3D(options) * renderScale : 0;
+  const a3d = (options.angle3D * Math.PI) / 180;
+  const ext3DX = Math.cos(a3d) * actual3DDepth;
+  const ext3DY = Math.sin(a3d) * actual3DDepth;
   const hasFrame = options.frameStyle !== 'none';
   const actualFrameStroke = hasFrame
     ? options.frameStrokeWidth * renderScale
@@ -480,6 +497,7 @@ function computeLayout(
       (options.hasShadow
         ? actualShadowBlur + Math.max(0, -actualShadowOffsetX)
         : 0) +
+      Math.max(0, -ext3DX) +
       actualFontSize * 0.1
   );
 
@@ -492,7 +510,7 @@ function computeLayout(
       (options.hasShadow
         ? actualShadowBlur + Math.max(0, actualShadowOffsetX)
         : 0) +
-      actual3DDepth +
+      Math.max(0, ext3DX) +
       italicMargin +
       actualFontSize * 0.1
   );
@@ -506,6 +524,7 @@ function computeLayout(
       (options.hasShadow
         ? actualShadowBlur + Math.max(0, -actualShadowOffsetY)
         : 0) +
+      Math.max(0, -ext3DY) +
       actualFontSize * 0.1
   );
 
@@ -518,7 +537,7 @@ function computeLayout(
       (options.hasShadow
         ? actualShadowBlur + Math.max(0, actualShadowOffsetY)
         : 0) +
-      actual3DDepth +
+      Math.max(0, ext3DY) +
       actualFontSize * 0.12
   );
 
@@ -863,12 +882,41 @@ function applySiliconeEmboss(
 /**
  * Create fill style (solid or gradient) for canvas
  */
+const METAL_STOPS: Record<'chrome' | 'gold', [number, string][]> = {
+  chrome: [
+    [0, '#FFFFFF'],
+    [0.38, '#C9CDD2'],
+    [0.5, '#4B5058'],
+    [0.53, '#2A2D33'],
+    [0.62, '#AEB3BA'],
+    [0.85, '#F4F5F7'],
+    [1, '#8C9198'],
+  ],
+  gold: [
+    [0, '#FFF6C9'],
+    [0.38, '#E8B84A'],
+    [0.5, '#7A5200'],
+    [0.53, '#5C3D00'],
+    [0.62, '#D9A93A'],
+    [0.85, '#FFE9A3'],
+    [1, '#A67C00'],
+  ],
+};
+
 function createFillStyle(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  options: TextOptions
+  options: TextOptions,
+  box?: { y: number; h: number }
 ): string | CanvasGradient {
+  if (options.fillType === 'chrome' || options.fillType === 'gold') {
+    const y0 = box ? box.y : height * 0.2;
+    const y1 = box ? box.y + box.h : height * 0.8;
+    const grad = ctx.createLinearGradient(0, y0, 0, y1);
+    for (const [o, c] of METAL_STOPS[options.fillType]) grad.addColorStop(o, c);
+    return grad;
+  }
   if (options.fillType === 'gradient-linear') {
     const angleRad = (options.gradientAngle * Math.PI) / 180;
     const cx = width / 2;
@@ -995,6 +1043,106 @@ function drawTypographyPass(
   });
 }
 
+/** How far the 3D effect reaches, in 1x pixels. */
+function reach3D(o: TextOptions): number {
+  if (o.style3D === 'long') return o.depth3D * 4;
+  if (o.style3D === 'echo' || o.style3D === 'outline-echo') return o.depth3D * o.layers3D;
+  return o.depth3D;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const n = parseInt(h.slice(0, 6), 16);
+  if (Number.isNaN(n)) return [0, 0, 0];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixColor(a: string, b: string, t: number): string {
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const m = (x: number, y: number) => Math.round(x + (y - x) * t);
+  return `rgb(${m(r1, r2)},${m(g1, g2)},${m(b1, b2)})`;
+}
+
+/**
+ * 3D effects drawn behind the main text. The extrusion includes the outline
+ * thickness so it lines up with stroked text.
+ */
+function draw3D(ctx: CanvasRenderingContext2D, layout: LayoutBox, o: TextOptions, renderScale: number) {
+  const a = (o.angle3D * Math.PI) / 180;
+  const ux = Math.cos(a);
+  const uy = Math.sin(a);
+  const outline =
+    (o.hasStroke ? o.strokeWidth * renderScale : 0) +
+    (o.hasOuterStroke ? o.outerStrokeWidth * renderScale * 2 : 0);
+  const pass = (dx: number, dy: number, color: string) =>
+    drawTypographyPass(ctx, layout, o, dx, dy, true, color, outline > 0, outline, color);
+
+  ctx.save();
+  if (o.style3D === 'block' || o.style3D === 'shaded') {
+    const steps = Math.max(1, Math.round(o.depth3D * renderScale));
+    for (let d = steps; d >= 1; d--) {
+      const color = o.style3D === 'shaded' ? mixColor(o.color3D, o.color3DEnd, d / steps) : o.color3D;
+      pass(ux * d, uy * d, color);
+    }
+  } else if (o.style3D === 'long') {
+    // Solid long shadow on its own layer, then faded out along its length
+    const layer = document.createElement('canvas');
+    layer.width = ctx.canvas.width;
+    layer.height = ctx.canvas.height;
+    const lctx = layer.getContext('2d');
+    if (lctx) {
+      const steps = Math.max(1, Math.round(o.depth3D * 4 * renderScale));
+      const step = Math.max(1, Math.floor(renderScale / 2));
+      for (let d = steps; d >= 1; d -= step) {
+        drawTypographyPass(lctx, layout, o, ux * d, uy * d, true, o.color3D, outline > 0, outline, o.color3D);
+      }
+      const cx = layout.contentX + layout.contentW / 2;
+      const cy = layout.contentY + layout.contentH / 2;
+      const half = Math.max(layout.contentW, layout.contentH) / 2;
+      const g = lctx.createLinearGradient(cx - ux * half, cy - uy * half, cx + ux * (half + steps), cy + uy * (half + steps));
+      g.addColorStop(0, 'rgba(0,0,0,0.95)');
+      g.addColorStop(0.4, 'rgba(0,0,0,0.75)');
+      g.addColorStop(0.78, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.globalCompositeOperation = 'destination-in';
+      lctx.fillStyle = g;
+      lctx.fillRect(0, 0, layer.width, layer.height);
+      ctx.drawImage(layer, 0, 0);
+    }
+  } else {
+    const gap = o.depth3D * renderScale;
+    const lineW = Math.max(1.5 * renderScale, Math.min(4 * renderScale, gap * 0.35));
+    for (let k = o.layers3D; k >= 1; k--) {
+      const dx = ux * gap * k;
+      const dy = uy * gap * k;
+      if (o.style3D === 'echo') {
+        pass(dx, dy, k % 2 === 1 ? o.color3D : o.color3DEnd);
+      } else {
+        // Knock out what's behind this copy, then draw its outline
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        drawTypographyPass(ctx, layout, o, dx, dy, true, '#000', outline > 0, outline, '#000');
+        ctx.restore();
+        drawTypographyPass(ctx, layout, o, dx, dy, false, '', true, outline + lineW, o.color3D);
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        drawTypographyPass(ctx, layout, o, dx, dy, true, '#000', outline > 0, Math.max(0, outline - lineW), '#000');
+        ctx.restore();
+      }
+    }
+    if (o.style3D === 'outline-echo') {
+      // clear the area where the main text will sit so lines don't show through
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      drawTypographyPass(ctx, layout, o, 0, 0, true, '#000', outline > 0, outline, '#000');
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 /**
  * Measure and render transparent text & technical frames into an HTML5 Canvas
  */
@@ -1021,28 +1169,16 @@ export function renderTextToCanvas(options: TextOptions): HTMLCanvasElement {
   const ctx = artCanvas.getContext('2d');
   if (!ctx) return artCanvas;
 
-  const styleFill = createFillStyle(ctx, layout.width, layout.height, options);
+  const styleFill = createFillStyle(ctx, layout.width, layout.height, options, {
+    y: layout.contentY,
+    h: layout.contentH,
+  });
   const frameInkStyle =
     options.fillType === 'outline-only' ? options.strokeColor : styleFill;
 
-  // 1. Draw 3D Isometric Extrusion (behind text) if enabled
+  // 1. Draw 3D extrusion / echo layers (behind text) if enabled
   if (options.has3D && layout.actual3DDepth > 0) {
-    ctx.save();
-    for (let d = layout.actual3DDepth; d >= 1; d--) {
-      drawTypographyPass(
-        ctx,
-        layout,
-        options,
-        d,
-        d,
-        true,
-        options.color3D,
-        false,
-        0,
-        ''
-      );
-    }
-    ctx.restore();
+    draw3D(ctx, layout, options, renderScale);
   }
 
   // 2. Draw Drop Shadow / Glow if enabled
@@ -1310,7 +1446,6 @@ export function exportTextToSVG(options: TextOptions): string {
   const layout = computeLayout(ctx, options, svgScale);
   const { width: w, height: h } = layout;
 
-  const fontEncoded = encodeURIComponent(options.fontFamily).replace(/%20/g, '+');
   const isSpecStamp = options.frameStyle === 'spec-stamp';
 
   // Build <defs>
@@ -1318,9 +1453,9 @@ export function exportTextToSVG(options: TextOptions): string {
 
   // Embedded Google Fonts @import for Illustrator / Figma / Browser vector fidelity
   defs.push(
-    `<style type="text/css">@import url('https://fonts.googleapis.com/css2?family=${fontEncoded}:ital,wght@0,400;0,600;0,700;0,800;0,900;1,600;1,700${
-      isSpecStamp ? '&amp;family=JetBrains+Mono:wght@600;700' : ''
-    }&amp;display=swap');</style>`
+    `<style type="text/css">@import url('${googleFontUrl(options.fontFamily).replace(/&/g, '&amp;')}');${
+      isSpecStamp ? `@import url('${googleFontUrl('JetBrains Mono').replace(/&/g, '&amp;')}');` : ''
+    }</style>`
   );
 
   // Fill reference

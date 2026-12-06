@@ -11,10 +11,11 @@ export interface Preset {
   options: Partial<Omit<TextOptions, 'text' | 'scale'>>;
 }
 
-export type PresetCategory = 'streetwear' | 'luxury' | 'vintage' | 'script' | 'sport' | 'mine';
+export type PresetCategory = 'streetwear' | '3d' | 'luxury' | 'vintage' | 'script' | 'sport' | 'mine';
 
 export const PRESET_CATEGORIES: { id: PresetCategory; label: string }[] = [
   { id: 'streetwear', label: 'Streetwear' },
+  { id: '3d', label: '3D & chrome' },
   { id: 'luxury', label: 'Luxury' },
   { id: 'vintage', label: 'Vintage' },
   { id: 'script', label: 'Script' },
@@ -112,6 +113,170 @@ export const PRESETS: Preset[] = [
       frameStyle: 'crosshairs',
       frameStrokeWidth: 2,
       framePadding: 28,
+    },
+  },
+
+  // ---------- 3D & chrome ----------
+  {
+    id: 'chrome-y2k',
+    name: 'Y2K Chrome',
+    category: '3d',
+    backdrop: 'jet-black',
+    options: {
+      fontFamily: 'Unbounded',
+      fontWeight: '900',
+      fontSize: 72,
+      letterSpacing: 2,
+      fillType: 'chrome',
+      hasStroke: true,
+      strokeColor: '#1C1C1E',
+      strokeWidth: 2,
+      has3D: true,
+      style3D: 'shaded',
+      depth3D: 8,
+      angle3D: 90,
+      color3D: '#6B7280',
+      color3DEnd: '#111827',
+    },
+  },
+  {
+    id: 'gold-block',
+    name: 'Gold Block',
+    category: '3d',
+    backdrop: 'jet-black',
+    options: {
+      fontFamily: 'Abril Fatface',
+      fontWeight: '400',
+      fontSize: 84,
+      letterSpacing: 2,
+      textTransform: 'none',
+      fillType: 'gold',
+      has3D: true,
+      style3D: 'shaded',
+      depth3D: 10,
+      angle3D: 60,
+      color3D: '#7A5200',
+      color3DEnd: '#2B1D00',
+    },
+  },
+  {
+    id: 'comic-block',
+    name: 'Comic Block',
+    category: '3d',
+    backdrop: 'check-dark',
+    options: {
+      fontFamily: 'Luckiest Guy',
+      fontWeight: '400',
+      fontSize: 84,
+      letterSpacing: 2,
+      fillColor: '#FACC15',
+      hasStroke: true,
+      strokeColor: '#0A0A0A',
+      strokeWidth: 5,
+      has3D: true,
+      style3D: 'block',
+      depth3D: 10,
+      angle3D: 45,
+      color3D: '#0A0A0A',
+    },
+  },
+  {
+    id: 'long-shadow',
+    name: 'Long Shadow',
+    category: '3d',
+    backdrop: 'concrete-grey',
+    options: {
+      fontFamily: 'Anton',
+      fontWeight: '400',
+      fontSize: 88,
+      letterSpacing: 4,
+      fillColor: '#F2F2F7',
+      has3D: true,
+      style3D: 'long',
+      depth3D: 20,
+      angle3D: 45,
+      color3D: '#1C1C1E',
+    },
+  },
+  {
+    id: 'retro-stack',
+    name: 'Retro Stack',
+    category: '3d',
+    backdrop: 'washed-charcoal',
+    options: {
+      fontFamily: 'Shrikhand',
+      fontWeight: '400',
+      fontSize: 80,
+      letterSpacing: 0,
+      textTransform: 'none',
+      fillColor: '#F3E9D2',
+      has3D: true,
+      style3D: 'echo',
+      depth3D: 5,
+      layers3D: 4,
+      angle3D: 45,
+      color3D: '#F97316',
+      color3DEnd: '#DB2777',
+    },
+  },
+  {
+    id: 'outline-echo',
+    name: 'Outline Echo',
+    category: '3d',
+    backdrop: 'jet-black',
+    options: {
+      fontFamily: 'Archivo Black',
+      fontWeight: '400',
+      fontSize: 76,
+      letterSpacing: 4,
+      fillColor: '#F2F2F7',
+      has3D: true,
+      style3D: 'outline-echo',
+      depth3D: 8,
+      layers3D: 4,
+      angle3D: 90,
+      color3D: '#F2F2F7',
+    },
+  },
+  {
+    id: 'bubble-3d',
+    name: 'Bubble Pop',
+    category: '3d',
+    backdrop: 'check-dark',
+    options: {
+      fontFamily: 'Bagel Fat One',
+      fontWeight: '400',
+      fontSize: 84,
+      letterSpacing: 2,
+      textTransform: 'none',
+      fillColor: '#F9A8D4',
+      hasStroke: true,
+      strokeColor: '#FFFFFF',
+      strokeWidth: 4,
+      has3D: true,
+      style3D: 'shaded',
+      depth3D: 9,
+      angle3D: 80,
+      color3D: '#BE185D',
+      color3DEnd: '#500724',
+    },
+  },
+  {
+    id: 'neon',
+    name: 'Neon',
+    category: '3d',
+    backdrop: 'jet-black',
+    options: {
+      fontFamily: 'Monoton',
+      fontWeight: '400',
+      fontSize: 76,
+      letterSpacing: 4,
+      fillColor: '#F0ABFC',
+      hasShadow: true,
+      shadowColor: '#D946EF',
+      shadowBlur: 24,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
     },
   },
 
@@ -267,6 +432,29 @@ export const PRESETS: Preset[] = [
     },
   },
 
+  {
+    id: 'graffiti',
+    name: 'Graffiti',
+    category: 'script',
+    backdrop: 'concrete-grey',
+    options: {
+      fontFamily: 'Sedgwick Ave Display',
+      fontWeight: '400',
+      fontSize: 90,
+      letterSpacing: 0,
+      textTransform: 'none',
+      fillColor: '#A3E635',
+      hasStroke: true,
+      strokeColor: '#0A0A0A',
+      strokeWidth: 6,
+      has3D: true,
+      style3D: 'block',
+      depth3D: 6,
+      angle3D: 60,
+      color3D: '#0A0A0A',
+    },
+  },
+
   // ---------- Sport / Varsity ----------
   {
     id: 'varsity-arc',
@@ -345,85 +533,28 @@ export const PRESETS: Preset[] = [
       color3D: '#B91C1C',
     },
   },
-];
-
-// ---------- Fonts ----------
-
-/** Font list for the picker, with the weights actually loaded in index.html. */
-export const FONT_GROUPS: { label: string; fonts: { name: string; weights: string[] }[] }[] = [
   {
-    label: 'Bold sans',
-    fonts: [
-      { name: 'Archivo Black', weights: ['400'] },
-      { name: 'Anton', weights: ['400'] },
-      { name: 'Bebas Neue', weights: ['400'] },
-      { name: 'Oswald', weights: ['400', '600', '700'] },
-      { name: 'Barlow Condensed', weights: ['400', '600', '700', '800'] },
-      { name: 'Montserrat', weights: ['400', '700', '800', '900'] },
-      { name: 'Space Grotesk', weights: ['400', '600', '700'] },
-      { name: 'Outfit', weights: ['400', '600', '800'] },
-    ],
-  },
-  {
-    label: 'Serif',
-    fonts: [
-      { name: 'Cinzel', weights: ['400', '700', '900'] },
-      { name: 'Bodoni Moda', weights: ['400', '700'] },
-      { name: 'Playfair Display', weights: ['400', '700', '800'] },
-      { name: 'Cormorant Garamond', weights: ['400', '600', '700'] },
-      { name: 'Libre Baskerville', weights: ['400', '700'] },
-      { name: 'Alfa Slab One', weights: ['400'] },
-    ],
-  },
-  {
-    label: 'Script & hand',
-    fonts: [
-      { name: 'Pacifico', weights: ['400'] },
-      { name: 'Caveat', weights: ['500', '700'] },
-      { name: 'Permanent Marker', weights: ['400'] },
-      { name: 'Shrikhand', weights: ['400'] },
-    ],
-  },
-  {
-    label: 'Display',
-    fonts: [
-      { name: 'Graduate', weights: ['400'] },
-      { name: 'Pirata One', weights: ['400'] },
-    ],
-  },
-  {
-    label: 'Mono',
-    fonts: [
-      { name: 'JetBrains Mono', weights: ['400', '700', '800'] },
-      { name: 'Space Mono', weights: ['400', '700'] },
-      { name: 'IBM Plex Mono', weights: ['400', '600', '700'] },
-    ],
+    id: 'jersey-pixel',
+    name: 'Jersey 10',
+    category: 'sport',
+    backdrop: 'check-dark',
+    options: {
+      fontFamily: 'Jersey 10',
+      fontWeight: '400',
+      fontSize: 120,
+      letterSpacing: 2,
+      fillColor: '#FACC15',
+      hasStroke: true,
+      strokeColor: '#0A0A0A',
+      strokeWidth: 4,
+      has3D: true,
+      style3D: 'block',
+      depth3D: 6,
+      angle3D: 45,
+      color3D: '#1D4ED8',
+    },
   },
 ];
-
-export const WEIGHT_LABELS: Record<string, string> = {
-  '400': 'Regular',
-  '500': 'Medium',
-  '600': 'Semibold',
-  '700': 'Bold',
-  '800': 'Extra bold',
-  '900': 'Black',
-};
-
-export function weightsFor(font: string): string[] {
-  for (const g of FONT_GROUPS) {
-    const f = g.fonts.find((x) => x.name === font);
-    if (f) return f.weights;
-  }
-  return ['400', '700'];
-}
-
-/** Snap a weight to the nearest one the font actually has (avoids fake bold). */
-export function nearestWeight(font: string, weight: string | number): string {
-  const ws = weightsFor(font);
-  const w = Number(weight);
-  return ws.reduce((best, cur) => (Math.abs(Number(cur) - w) < Math.abs(Number(best) - w) ? cur : best), ws[0]);
-}
 
 // ---------- My styles (saved on this device) ----------
 
