@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X, Check } from 'lucide-react';
 import { FONTS, FONT_CATEGORIES, FontCategory, FontDef, ensureFont, getFont } from '../utils/fonts';
 
@@ -29,23 +30,23 @@ function FontRow({ font, selected, sample, onPick }: { font: FontDef; selected: 
       type="button"
       onClick={onPick}
       aria-pressed={selected}
-      className={`w-full min-h-16 px-4 py-2 flex items-center justify-between gap-3 text-left border-b border-neutral-800/70 cursor-pointer transition-colors ${
-        selected ? 'bg-indigo-500/10' : 'hover:bg-neutral-800/60'
+      className={`w-full min-h-16 px-4 py-2 flex items-center justify-between gap-3 text-left border-b border-steel-800/70 cursor-pointer transition-colors ${
+        selected ? 'bg-signal-950/60' : 'hover:bg-steel-800/60'
       }`}
     >
       <span className="min-w-0">
         <span
-          className={`block text-2xl leading-tight truncate text-neutral-100 transition-opacity ${ready ? 'opacity-100' : 'opacity-40'}`}
+          className={`block text-2xl leading-tight truncate text-steel-100 transition-opacity ${ready ? 'opacity-100' : 'opacity-40'}`}
           style={{ fontFamily: `"${font.name}", system-ui`, fontWeight: Number(font.w[font.w.length > 2 ? font.w.length - 2 : 0]) }}
         >
           {sample || font.name}
         </span>
-        <span className="block text-xs text-neutral-500 mt-0.5">
+        <span className="block text-xs text-steel-500 mt-0.5">
           {font.name}
           {font.w.length > 1 && ` · ${font.w.length} weights`}
         </span>
       </span>
-      {selected && <Check className="w-5 h-5 text-indigo-400 shrink-0" />}
+      {selected && <Check className="w-5 h-5 text-signal-500 shrink-0" />}
     </button>
   );
 }
@@ -89,38 +90,39 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
         type="button"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-neutral-600"
+        className="w-full min-h-11 well rounded-[3px] px-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-steel-600"
       >
-        <span className="text-base truncate text-neutral-100" style={{ fontFamily: `"${value}", system-ui` }}>
+        <span className="text-base truncate text-steel-100" style={{ fontFamily: `"${value}", system-ui` }}>
           {value}
         </span>
-        <ChevronDown className="w-4 h-4 text-neutral-400 shrink-0" />
+        <ChevronDown className="w-4 h-4 text-steel-400 shrink-0" />
       </button>
 
-      {open && (
+      {open &&
+        createPortal(
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70" onClick={() => setOpen(false)}>
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Choose a font"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg h-[88vh] sm:h-[80vh] bg-neutral-900 border border-neutral-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden"
+            className="w-full sm:max-w-lg h-[88vh] sm:h-[80vh] panel flex flex-col overflow-hidden"
           >
-            <div className="p-3 space-y-3 border-b border-neutral-800">
+            <div className="p-3 space-y-3 border-b border-steel-800">
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 min-h-11">
-                  <Search className="w-4 h-4 text-neutral-500" />
+                <div className="flex-1 flex items-center gap-2 well rounded-[3px] px-3 min-h-11">
+                  <Search className="w-4 h-4 text-steel-500" />
                   <input
                     ref={searchRef}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={`Search ${FONTS.length} fonts`}
                     aria-label="Search fonts"
-                    className="flex-1 bg-transparent text-base text-neutral-100 placeholder-neutral-500 focus:outline-none"
+                    className="flex-1 bg-transparent text-base text-steel-100 placeholder-steel-500 focus:outline-none"
                   />
                   {query && (
                     <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="p-1 cursor-pointer">
-                      <X className="w-4 h-4 text-neutral-400" />
+                      <X className="w-4 h-4 text-steel-400" />
                     </button>
                   )}
                 </div>
@@ -128,7 +130,7 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
                   type="button"
                   aria-label="Close"
                   onClick={() => setOpen(false)}
-                  className="w-11 h-11 rounded-xl flex items-center justify-center text-neutral-300 hover:bg-neutral-800 cursor-pointer"
+                  className="w-11 h-11 rounded-[3px] flex items-center justify-center text-steel-300 hover:bg-steel-800 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -141,8 +143,8 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
                       type="button"
                       aria-pressed={cat === c.id}
                       onClick={() => setCat(c.id)}
-                      className={`shrink-0 min-h-9 px-3.5 rounded-full text-sm font-semibold border cursor-pointer ${
-                        cat === c.id ? 'bg-white text-neutral-950 border-white' : 'bg-neutral-950 text-neutral-300 border-neutral-800'
+                      className={`shrink-0 min-h-9 px-3.5 rounded-[2px] text-sm font-semibold border cursor-pointer ${
+                        cat === c.id ? 'key-on' : 'key'
                       }`}
                     >
                       {c.label}
@@ -150,8 +152,8 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
                   ))}
                 </div>
               )}
-              <label className="flex items-center gap-2 text-xs text-neutral-400 cursor-pointer">
-                <input type="checkbox" checked={useSample} onChange={(e) => setUseSample(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
+              <label className="flex items-center gap-2 text-xs text-steel-400 cursor-pointer">
+                <input type="checkbox" checked={useSample} onChange={(e) => setUseSample(e.target.checked)} className="w-4 h-4 accent-signal-500" />
                 Preview with my text
               </label>
             </div>
@@ -168,11 +170,12 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
                   }}
                 />
               ))}
-              {list.length === 0 && <p className="p-6 text-center text-sm text-neutral-500">No fonts match "{query}"</p>}
+              {list.length === 0 && <p className="p-6 text-center text-sm text-steel-500">No fonts match "{query}"</p>}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

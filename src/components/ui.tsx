@@ -1,6 +1,9 @@
 import React, { useId } from 'react';
 
-/** Shared, touch-friendly controls so every tool looks and behaves the same. */
+/**
+ * Shared controls styled as 90s workstation hardware:
+ * bevelled steel keys, recessed wells, lit red indicators, cyan readouts.
+ */
 
 export function Slider({
   label,
@@ -22,26 +25,32 @@ export function Slider({
   hint?: string;
 }) {
   const id = useId();
+  const pct = ((value - min) / (max - min)) * 100;
   return (
     <div>
-      <div className="flex justify-between items-baseline text-[13px] text-neutral-300 mb-1">
+      <div className="flex justify-between items-baseline text-[13px] text-steel-200 mb-1.5">
         <label htmlFor={id}>{label}</label>
-        <span className="font-mono text-neutral-400 tabular-nums">
+        <span className="readout text-sm">
           {value}
           {unit}
         </span>
       </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full h-8 accent-indigo-500 cursor-pointer"
-      />
-      {hint && <p className="text-xs text-neutral-500">{hint}</p>}
+      <div className="relative h-8 flex items-center">
+        <div className="absolute inset-x-0 h-2 well">
+          <div className="h-full bg-signal-600/80 shadow-[0_0_8px_rgba(242,58,43,0.5)]" style={{ width: `${pct}%` }} />
+        </div>
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="hw-range relative w-full h-8 cursor-pointer"
+        />
+      </div>
+      {hint && <p className="text-xs text-steel-400 mt-0.5">{hint}</p>}
     </div>
   );
 }
@@ -63,22 +72,26 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="w-full min-h-11 flex items-center justify-between gap-3 text-left cursor-pointer"
+      className="w-full min-h-11 flex items-center justify-between gap-3 text-left cursor-pointer group"
     >
       <span>
-        <span className="block text-[13px] font-semibold text-neutral-200">{label}</span>
-        {hint && <span className="block text-xs text-neutral-500">{hint}</span>}
+        <span className="block text-[14px] font-semibold text-steel-100">{label}</span>
+        {hint && <span className="block text-xs text-steel-400">{hint}</span>}
       </span>
-      <span
-        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${
-          checked ? 'bg-indigo-500' : 'bg-neutral-700'
-        }`}
-      >
+      {/* rocker switch with a status lamp */}
+      <span className="flex items-center gap-2 shrink-0">
         <span
-          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-5' : ''
+          className={`w-2 h-2 rounded-full transition-colors ${
+            checked ? 'bg-signal-500 shadow-[0_0_8px_2px_rgba(242,58,43,0.7)]' : 'bg-steel-700'
           }`}
         />
+        <span className="relative w-12 h-7 well rounded-[3px]">
+          <span
+            className={`absolute top-[3px] w-[22px] h-[19px] rounded-[2px] key transition-transform duration-150 ${
+              checked ? 'translate-x-[23px]' : 'translate-x-[3px]'
+            }`}
+          />
+        </span>
       </span>
     </button>
   );
@@ -98,24 +111,16 @@ export function Segmented<T extends string>({
   size?: 'md' | 'lg';
 }) {
   return (
-    <div
-      role="group"
-      aria-label={ariaLabel}
-      className="flex w-full bg-neutral-950 p-1 rounded-xl border border-neutral-800 gap-1"
-    >
+    <div role="group" aria-label={ariaLabel} className="flex w-full well p-[3px] gap-[3px] rounded-[3px]">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`flex-1 flex items-center justify-center gap-1.5 px-2 rounded-lg font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-1.5 px-2 rounded-[2px] font-semibold whitespace-nowrap cursor-pointer ${
             size === 'lg' ? 'min-h-11 text-sm' : 'min-h-10 text-[13px]'
-          } ${
-            value === o.value
-              ? 'bg-neutral-800 text-white shadow-sm'
-              : 'text-neutral-400 hover:text-neutral-200'
-          }`}
+          } ${value === o.value ? 'key-on' : 'key text-steel-300'}`}
         >
           {o.label}
         </button>
@@ -137,12 +142,23 @@ export function Panel({
     <section className="space-y-3">
       {title && (
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400">{title}</h3>
+          <h3 className="text-[13px] font-semibold text-steel-300">{title}</h3>
           {aside}
         </div>
       )}
       {children}
     </section>
+  );
+}
+
+/** Section heading used at the top of each steel panel. */
+export function PanelHeading({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3">
+      <h2 className="font-display text-[11px] text-steel-200 uppercase">{children}</h2>
+      <span className="flex-1 h-px bg-gradient-to-r from-steel-600 to-transparent" />
+      {aside}
+    </div>
   );
 }
 
@@ -152,15 +168,15 @@ export function Button({
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
   const styles = {
-    primary: 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20',
-    secondary: 'bg-neutral-800 hover:bg-neutral-700 text-neutral-100 border border-neutral-700',
-    ghost: 'text-neutral-300 hover:text-white hover:bg-neutral-800',
+    primary: 'key-primary',
+    secondary: 'key',
+    ghost: 'text-steel-200 hover:text-white hover:bg-steel-800',
   }[variant];
   return (
     <button
       type="button"
       {...props}
-      className={`min-h-11 px-4 rounded-xl text-sm font-semibold whitespace-nowrap flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${styles} ${className}`}
+      className={`min-h-11 px-4 rounded-[3px] text-sm font-semibold whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${styles} ${className}`}
     />
   );
 }
@@ -178,29 +194,25 @@ export function Swatches({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
-      {colors.map((c) => (
-        <button
-          key={c}
-          type="button"
-          aria-label={c}
-          aria-pressed={value.toLowerCase() === c.toLowerCase()}
-          onClick={() => onChange(c)}
-          className={`w-9 h-9 rounded-lg border cursor-pointer transition-transform ${
-            value.toLowerCase() === c.toLowerCase()
-              ? 'ring-2 ring-indigo-400 ring-offset-2 ring-offset-neutral-900 border-transparent'
-              : 'border-neutral-700'
-          }`}
-          style={{ backgroundColor: c }}
-        />
-      ))}
-      <label className="relative w-9 h-9 rounded-lg border border-neutral-700 overflow-hidden cursor-pointer bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]">
+      {colors.map((c) => {
+        const on = value.toLowerCase() === c.toLowerCase();
+        return (
+          <button
+            key={c}
+            type="button"
+            aria-label={c}
+            aria-pressed={on}
+            onClick={() => onChange(c)}
+            className={`w-9 h-9 rounded-[2px] cursor-pointer border ${
+              on ? 'border-readout outline outline-1 outline-offset-2 outline-readout' : 'border-steel-950'
+            }`}
+            style={{ backgroundColor: c, boxShadow: 'inset 1px 1px 0 rgba(255,255,255,0.25), inset -1px -1px 0 rgba(0,0,0,0.35)' }}
+          />
+        );
+      })}
+      <label className="relative w-9 h-9 rounded-[2px] border border-steel-950 overflow-hidden cursor-pointer bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]">
         <span className="sr-only">Custom colour</span>
-        <input
-          type="color"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="absolute inset-0 opacity-0 cursor-pointer"
-        />
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" />
       </label>
     </div>
   );

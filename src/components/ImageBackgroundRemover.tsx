@@ -556,15 +556,15 @@ export function ImageBackgroundRemover() {
           }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={onDrop}
-          className={`rounded-3xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors ${
-            isDragging ? 'border-indigo-400 bg-indigo-950/30' : 'border-neutral-800 bg-neutral-900/60'
+          className={`panel p-8 sm:p-12 text-center ${
+            isDragging ? 'outline-2 outline-dashed outline-readout -outline-offset-[10px]' : ''
           }`}
         >
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-neutral-800 flex items-center justify-center mb-4">
-            <ImagePlus className="w-7 h-7 text-indigo-400" />
+          <div className="w-16 h-16 mx-auto well rounded-[3px] flex items-center justify-center mb-5">
+            <ImagePlus className="w-7 h-7 text-readout" />
           </div>
-          <h2 className="text-lg font-bold text-white">Remove a background</h2>
-          <p className="text-sm text-neutral-400 mt-1">
+          <h2 className="font-display text-base text-steel-50 uppercase">Remove a background</h2>
+          <p className="text-sm text-steel-400 mt-1">
             Photos, products, logos or text on white. Everything stays on your device.
           </p>
           <Button variant="primary" className="mx-auto mt-6 w-full sm:w-auto" onClick={() => fileInputRef.current?.click()}>
@@ -572,7 +572,7 @@ export function ImageBackgroundRemover() {
             {touch ? 'Choose photo' : 'Choose image'}
           </Button>
           {!touch && (
-            <p className="text-xs text-neutral-500 mt-3">or drop a file here · paste with Ctrl/⌘+V</p>
+            <p className="text-xs text-steel-400 mt-3">Or drop a file here, or paste with Ctrl/⌘+V</p>
           )}
           {error && (
             <p className="mt-4 text-sm text-rose-300 flex items-center justify-center gap-2">
@@ -583,7 +583,7 @@ export function ImageBackgroundRemover() {
         </div>
 
         <div className="mt-6">
-          <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3 text-center">
+          <p className="text-xs font-semibold text-steel-500 uppercase tracking-wider mb-3 text-center">
             Or try a sample
           </p>
           <div className="grid grid-cols-4 gap-3">
@@ -592,10 +592,10 @@ export function ImageBackgroundRemover() {
                 key={s.id}
                 type="button"
                 onClick={() => loadFromUrl(s.dataUrl, s.id, null)}
-                className="group rounded-xl bg-neutral-900 border border-neutral-800 hover:border-neutral-600 p-2 cursor-pointer"
+                className="group panel panel-sm p-2 cursor-pointer hover:brightness-125"
               >
-                <img src={s.dataUrl} alt="" className="w-full aspect-square object-contain rounded-lg bg-white" />
-                <span className="block text-xs text-neutral-400 group-hover:text-neutral-200 mt-1.5 truncate">
+                <img src={s.dataUrl} alt="" className="w-full aspect-square object-contain rounded-[3px] bg-white" />
+                <span className="block text-xs text-steel-400 group-hover:text-steel-200 mt-1.5 truncate">
                   {s.title}
                 </span>
               </button>
@@ -611,7 +611,7 @@ export function ImageBackgroundRemover() {
     'check-dark': 'checkerboard-dark',
     'check-light': 'checkerboard-light',
     white: 'bg-white',
-    black: 'bg-neutral-950',
+    black: 'bg-steel-950',
   }[backdrop];
 
   return (
@@ -620,8 +620,8 @@ export function ImageBackgroundRemover() {
 
       {/* Preview — first on mobile, right column on desktop */}
       <div className="lg:col-span-7 lg:order-2 lg:sticky lg:top-20 space-y-3">
-        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-neutral-800">
+        <div className="panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-steel-950 bg-steel-800/70">
             <div className="flex-1 min-w-[220px] max-w-xs">
               <Segmented<ViewMode>
                 ariaLabel="Preview"
@@ -640,7 +640,7 @@ export function ImageBackgroundRemover() {
                   ['check-dark', 'checkerboard-dark', 'Dark checks'],
                   ['check-light', 'checkerboard-light', 'Light checks'],
                   ['white', 'bg-white', 'White'],
-                  ['black', 'bg-neutral-950', 'Black'],
+                  ['black', 'bg-steel-950', 'Black'],
                 ] as [Backdrop, string, string][]
               ).map(([v, cls, label]) => (
                 <button
@@ -649,8 +649,8 @@ export function ImageBackgroundRemover() {
                   aria-label={`${label} background`}
                   aria-pressed={backdrop === v}
                   onClick={() => setBackdrop(v)}
-                  className={`w-8 h-8 rounded-lg border cursor-pointer ${cls} ${
-                    backdrop === v ? 'ring-2 ring-indigo-400 border-transparent' : 'border-neutral-700'
+                  className={`w-8 h-8 rounded-[3px] border cursor-pointer ${cls} ${
+                    backdrop === v ? 'border-readout outline outline-1 outline-offset-1 outline-readout' : 'border-steel-950'
                   }`}
                 />
               ))}
@@ -660,8 +660,11 @@ export function ImageBackgroundRemover() {
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
-            className={`relative flex items-center justify-center p-3 sm:p-6 min-h-[260px] ${backdropClass}`}
+            className={`viewport relative flex items-center justify-center p-5 sm:p-8 min-h-[260px] ${backdropClass}`}
           >
+            <div className="brackets" aria-hidden="true" />
+            <div className="ruler-x" aria-hidden="true" />
+            <div className="ruler-y" aria-hidden="true" />
             <div ref={wrapRef} className="relative inline-block max-w-full">
               <canvas
                 ref={displayCanvasRef}
@@ -693,32 +696,32 @@ export function ImageBackgroundRemover() {
                     style={{ left: `${splitPos}%`, touchAction: 'none' }}
                   >
                     <div className="w-0.5 h-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.6)]" />
-                    <div className="absolute top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-neutral-900 shadow-lg flex items-center justify-center text-xs font-bold">
+                    <div className="absolute top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-steel-900 shadow-lg flex items-center justify-center text-xs font-bold">
                       ⇆
                     </div>
                   </div>
-                  <span className="absolute bottom-2 left-2 text-[11px] font-semibold bg-neutral-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
+                  <span className="absolute bottom-2 left-2 text-[11px] font-semibold bg-steel-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
                     Cutout
                   </span>
-                  <span className="absolute bottom-2 right-2 text-[11px] font-semibold bg-neutral-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
+                  <span className="absolute bottom-2 right-2 text-[11px] font-semibold bg-steel-900/80 text-white px-2 py-0.5 rounded pointer-events-none">
                     Original
                   </span>
                 </>
               )}
             </div>
             {mode === 'brush' && (
-              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-neutral-900/85 text-white px-3 py-1 rounded-full pointer-events-none">
+              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-steel-900/85 text-white px-3 py-1 rounded-[2px] pointer-events-none">
                 {brushMode === 'erase' ? 'Draw to erase' : 'Draw to bring back'}
               </span>
             )}
             {mode === 'wand' && (
-              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-neutral-900/85 text-white px-3 py-1 rounded-full pointer-events-none">
+              <span className="absolute top-2 left-1/2 -translate-x-1/2 text-xs bg-steel-900/85 text-white px-3 py-1 rounded-[2px] pointer-events-none">
                 Tap a colour to remove it
               </span>
             )}
           </div>
 
-          <div className="p-3 border-t border-neutral-800 flex flex-wrap items-center gap-2">
+          <div className="p-3 border-t border-steel-800 flex flex-wrap items-center gap-2">
             <Button variant="ghost" className="px-3" aria-label="Undo" onClick={() => restoreStep(stepRef.current - 1)} disabled={!canUndo}>
               <Undo2 className="w-4 h-4" />
             </Button>
@@ -729,7 +732,7 @@ export function ImageBackgroundRemover() {
               <RotateCcw className="w-4 h-4" />
               <span className="hidden sm:inline">Reset</span>
             </Button>
-            <span className="text-xs text-neutral-500 font-mono hidden md:inline">
+            <span className="readout text-[13px] hidden md:inline">
               {dims.width + stickerPad * 2}×{dims.height + stickerPad * 2}px
             </span>
             <div className="flex-1" />
@@ -746,7 +749,7 @@ export function ImageBackgroundRemover() {
           </div>
         </div>
         {error && (
-          <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/70 text-sm text-rose-200 flex items-start gap-2">
+          <div className="p-3 rounded-[3px] bg-rose-950/50 border border-rose-800/70 text-sm text-rose-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="flex-1">{error}</span>
             <button type="button" aria-label="Dismiss" onClick={() => setError(null)} className="p-1 -m-1 cursor-pointer">
@@ -757,9 +760,9 @@ export function ImageBackgroundRemover() {
       </div>
 
       {/* Controls */}
-      <div className="lg:col-span-5 lg:order-1 bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-5">
+      <div className="lg:col-span-5 lg:order-1 panel p-4 space-y-5">
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="font-semibold text-neutral-200 truncate">{imageName}</span>
+          <span className="font-semibold text-steel-200 truncate">{imageName}</span>
           <div className="flex items-center gap-1 shrink-0">
             <Button variant="ghost" className="px-3" onClick={() => fileInputRef.current?.click()}>
               <ImagePlus className="w-4 h-4" />
@@ -771,7 +774,7 @@ export function ImageBackgroundRemover() {
           </div>
         </div>
         {wasDownscaled && (
-          <p className="text-xs text-neutral-500 -mt-3">Large image scaled to {MAX_SIDE}px on the longest side.</p>
+          <p className="text-xs text-steel-500 -mt-3">Large image scaled to {MAX_SIDE}px on the longest side.</p>
         )}
 
         <Segmented<Mode>
@@ -789,7 +792,7 @@ export function ImageBackgroundRemover() {
 
         {mode === 'ai' && (
           <Panel>
-            <p className="text-sm text-neutral-400">
+            <p className="text-sm text-steel-400">
               AI finds the subject and removes everything else. Best for people, products and photos.
             </p>
             <Button variant="primary" className="w-full" onClick={runAi} disabled={aiBusy}>
@@ -802,24 +805,24 @@ export function ImageBackgroundRemover() {
             </Button>
             {aiBusy && (
               <div className="space-y-1.5" aria-live="polite">
-                <div className="flex justify-between text-xs text-neutral-400">
+                <div className="flex justify-between text-xs text-steel-400">
                   <span>{aiStatus}</span>
                   <span className="font-mono">{Math.round(aiProgress * 100)}%</span>
                 </div>
-                <div className="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
-                  <div className="h-full bg-indigo-500 transition-all duration-300" style={{ width: `${Math.round(aiProgress * 100)}%` }} />
+                <div className="h-2 well overflow-hidden">
+                  <div className="h-full bg-signal-500 shadow-[0_0_8px_rgba(242,58,43,0.7)] transition-all duration-300" style={{ width: `${Math.round(aiProgress * 100)}%` }} />
                 </div>
               </div>
             )}
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-steel-500">
               First use downloads the AI model (a large one-off download — Wi-Fi recommended). Text or a logo on white? Use{' '}
-              <button type="button" className="underline text-neutral-300 cursor-pointer" onClick={() => pickMode('white')}>
+              <button type="button" className="underline text-steel-300 cursor-pointer" onClick={() => pickMode('white')}>
                 White
               </button>{' '}
               for sharper letters. Bits missing? Fix them with{' '}
               <button
                 type="button"
-                className="underline text-neutral-300 cursor-pointer"
+                className="underline text-steel-300 cursor-pointer"
                 onClick={() => {
                   setBrushMode('restore');
                   pickMode('brush');
@@ -834,7 +837,7 @@ export function ImageBackgroundRemover() {
 
         {mode === 'white' && (
           <Panel>
-            <p className="text-sm text-neutral-400">
+            <p className="text-sm text-steel-400">
               For text, logos and line art on a plain background. Keeps every thin stroke.
             </p>
             <Segmented<'white' | 'black'>
@@ -868,16 +871,16 @@ export function ImageBackgroundRemover() {
             {textRecolorOn && (
               <Swatches label="Text colour" value={textRecolor} onChange={setTextRecolor} colors={['#ffffff', '#000000', '#d4af37', '#e11d48', '#2563eb']} />
             )}
-            <p className="text-xs text-neutral-500">Change a setting, then press Remove again.</p>
+            <p className="text-xs text-steel-500">Change a setting, then press Remove again.</p>
           </Panel>
         )}
 
         {mode === 'wand' && (
           <Panel>
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-neutral-400">Tap a colour on the image to remove it.</p>
+              <p className="text-sm text-steel-400">Tap a colour on the image to remove it.</p>
               <span
-                className="w-9 h-9 rounded-lg border border-neutral-700 shrink-0"
+                className="w-9 h-9 rounded-[3px] border border-steel-700 shrink-0"
                 style={{ backgroundColor: `rgb(${wandColor.r},${wandColor.g},${wandColor.b})` }}
                 title="Last colour picked"
               />
@@ -900,7 +903,7 @@ export function ImageBackgroundRemover() {
               ]}
             />
             <Slider label="Brush size" value={brushSize} min={6} max={90} unit="px" onChange={setBrushSize} />
-            <p className="text-xs text-neutral-500">Tip: zoom the page with two fingers for fine detail.</p>
+            <p className="text-xs text-steel-500">Tip: zoom the page with two fingers for fine detail.</p>
           </Panel>
         )}
 

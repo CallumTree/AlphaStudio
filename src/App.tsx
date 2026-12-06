@@ -43,13 +43,20 @@ export default function App() {
   }, [tab]);
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col">
+    <div className="min-h-screen text-steel-100 flex flex-col">
       <Header currentTab={tab} onSelectTab={select} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-        <div className="hidden sm:block">
-          <h1 className="text-2xl font-extrabold tracking-tight text-white">{INTRO[tab].title}</h1>
-          <p className="text-sm text-neutral-400 mt-1">{INTRO[tab].sub}</p>
+        <div className="hidden sm:flex items-end justify-between gap-6 border-b border-steel-800 pb-4">
+          <div>
+            <h1 className="font-display text-xl lg:text-2xl text-steel-50 uppercase">{INTRO[tab].title}</h1>
+            <p className="text-[15px] text-steel-300 mt-2">{INTRO[tab].sub}</p>
+          </div>
+          <p className="hidden lg:block text-xs text-steel-500 text-right leading-relaxed">
+            Runs on your device
+            <br />
+            No uploads, no account
+          </p>
         </div>
         <h1 className="sr-only sm:hidden">{INTRO[tab].title}</h1>
 
@@ -58,17 +65,18 @@ export default function App() {
         </div>
         {visited.cutout && (
           <div hidden={tab !== 'cutout'}>
-            <Suspense fallback={<div className="py-24 text-center text-sm text-neutral-500">Loading…</div>}>
+            <Suspense fallback={<div className="py-24 text-center text-sm text-steel-500">Loading…</div>}>
               <ImageBackgroundRemover />
             </Suspense>
           </div>
         )}
       </main>
 
-      <footer className="border-t border-neutral-900 py-5 text-xs text-neutral-500">
+      <footer className="border-t border-steel-800 bg-steel-900/60 py-5 text-xs text-steel-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
-            <span className="font-semibold text-neutral-300">AlphaStudio</span> · Transparent PNGs for print & merch
+            <span className="font-display text-[10px] text-steel-200">ALPHASTUDIO</span>
+            <span className="ml-3">Transparent PNGs for print and merch</span>
           </span>
           <span>Your images never leave your device.</span>
         </div>

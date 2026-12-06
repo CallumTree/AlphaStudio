@@ -12,7 +12,7 @@ import { PRESETS, PRESET_CATEGORIES, Preset, PresetCategory, PreviewBackdrop, lo
 import { WEIGHT_LABELS, weightsFor, nearestWeight, ensureFont } from '../utils/fonts';
 import { FontPicker } from './FontPicker';
 import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, downloadBlob, slugify } from '../utils/exportImage';
-import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
+import { Slider, Toggle, Segmented, Panel, PanelHeading, Button, Swatches, isTouchDevice } from './ui';
 
 const BACKDROPS: { id: PreviewBackdrop; label: string; className: string }[] = [
   { id: 'check-dark', label: 'Transparent (dark)', className: 'checkerboard-dark' },
@@ -224,7 +224,7 @@ export function TransparentTextStudio() {
   const isVertical = options.orientation === 'vertical-spine';
 
   const exportBar = (
-    <div className="p-3 border-t border-neutral-800 space-y-2">
+    <div className="p-3 border-t border-steel-800 space-y-2">
       <div className="flex items-center gap-2">
         <div className="flex-1">
           <Segmented<ExportSize> ariaLabel="Export size" value={exportSize} onChange={setExportSize} options={EXPORT_SIZES} />
@@ -244,10 +244,9 @@ export function TransparentTextStudio() {
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-neutral-400 font-mono tabular-nums">
-          {exportW}×{exportH}px
-          {exportSize.endsWith('in') && ` · ${parseInt(exportSize, 10)}in wide @300dpi`}
-          {capped && <span className="text-amber-400"> · capped for device</span>}
+        <span className="text-xs text-steel-400">
+          {exportSize.endsWith('in') ? `${parseInt(exportSize, 10)} in wide at 300 dpi` : `${exportSize}× screen size`}
+          {capped && <span className="text-amber-400"> (reduced to fit this device)</span>}
         </span>
         <div className="flex-1" />
         {svgSupported && (
@@ -280,21 +279,30 @@ export function TransparentTextStudio() {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
       {/* ---------- Preview (top on mobile, sticky right column on desktop) ---------- */}
       <div className="lg:col-span-7 lg:order-2 sticky top-14 lg:top-20 z-20">
-        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-xl shadow-black/40">
+        <div className="panel overflow-hidden shadow-xl shadow-black/40">
+          {/* CRT monitor */}
           <div
-            className={`relative flex items-center justify-center p-4 sm:p-8 h-[32vh] min-h-[180px] lg:h-auto lg:min-h-[420px] ${backdropClass}`}
+            className={`viewport crt-on relative flex items-center justify-center p-6 sm:p-10 h-[30vh] min-h-[170px] lg:h-auto lg:min-h-[440px] ${backdropClass}`}
           >
+            <div className="brackets" aria-hidden="true" />
+            <div className="ruler-x" aria-hidden="true" />
+            <div className="ruler-y" aria-hidden="true" />
             <canvas
               ref={previewRef}
               aria-label="Preview of your design"
-              className="block max-w-full max-h-full lg:max-h-[520px] w-auto h-auto select-none"
+              className="relative block max-w-full max-h-full lg:max-h-[520px] w-auto h-auto select-none"
             />
-            {isGarment && (
-              <span className="absolute bottom-2 right-2 text-[11px] text-neutral-300 bg-neutral-950/75 px-2 py-0.5 rounded pointer-events-none">
-                Preview only · export is transparent
-              </span>
-            )}
-            <div className="absolute top-2 right-2 left-2 flex justify-end gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Preview background">
+          </div>
+          {/* bezel strip: live readout + garment colours */}
+          <div className="flex items-center gap-3 px-3 py-2 border-t border-steel-950 bg-steel-800/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+            <span className="readout text-[13px] whitespace-nowrap">
+              {exportW} × {exportH} px
+            </span>
+            <span className="hidden sm:inline text-xs text-steel-400 truncate">
+              {isGarment ? 'Garment preview, export stays transparent' : 'Transparent background'}
+            </span>
+            <div className="flex-1" />
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Preview background">
               {BACKDROPS.map((b) => (
                 <button
                   key={b.id}
@@ -303,8 +311,8 @@ export function TransparentTextStudio() {
                   title={b.label}
                   aria-pressed={backdrop === b.id}
                   onClick={() => setBackdrop(b.id)}
-                  className={`shrink-0 w-7 h-7 rounded-full border cursor-pointer ${b.className} ${
-                    backdrop === b.id ? 'ring-2 ring-indigo-400 border-white' : 'border-neutral-600'
+                  className={`shrink-0 w-7 h-7 rounded-[2px] border cursor-pointer ${b.className} ${
+                    backdrop === b.id ? 'border-readout outline outline-1 outline-offset-1 outline-readout' : 'border-steel-950'
                   }`}
                 />
               ))}
@@ -316,14 +324,14 @@ export function TransparentTextStudio() {
       </div>
 
       {/* Export bar sits under the sticky preview on phones */}
-      <div className="lg:hidden bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden">{exportBar}</div>
+      <div className="lg:hidden panel panel-sm overflow-hidden">{exportBar}</div>
 
       {/* ---------- Controls ---------- */}
       <div className="lg:col-span-5 lg:order-1 space-y-4">
-        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-3">
-          <label htmlFor="text-input" className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-            Your text
-          </label>
+        <div className="panel p-4 space-y-3">
+          <PanelHeading>
+            <label htmlFor="text-input">Your text</label>
+          </PanelHeading>
           <textarea
             id="text-input"
             rows={2}
@@ -331,13 +339,13 @@ export function TransparentTextStudio() {
             value={options.text}
             onChange={(e) => set('text', e.target.value)}
             placeholder="Type your text…"
-            className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-3 text-base text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-indigo-500 resize-y"
+            className="w-full well rounded-[3px] px-3.5 py-3 text-base text-steel-100 placeholder-steel-500 focus:outline-none focus:border-signal-500 resize-y"
           />
         </div>
 
         {/* Presets */}
-        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Styles</h3>
+        <div className="panel p-4 space-y-3">
+          <PanelHeading>Styles</PanelHeading>
           <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar" role="tablist" aria-label="Style categories">
             {PRESET_CATEGORIES.map((c) => (
               <button
@@ -346,10 +354,10 @@ export function TransparentTextStudio() {
                 role="tab"
                 aria-selected={category === c.id}
                 onClick={() => setCategory(c.id)}
-                className={`shrink-0 min-h-10 px-4 rounded-full text-sm font-semibold border cursor-pointer transition-colors ${
+                className={`shrink-0 min-h-10 px-4 rounded-[2px] text-sm font-semibold border cursor-pointer transition-colors ${
                   category === c.id
-                    ? 'bg-white text-neutral-950 border-white'
-                    : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-600'
+                    ? 'key-on'
+                    : 'key'
                 }`}
               >
                 {c.label}
@@ -367,12 +375,12 @@ export function TransparentTextStudio() {
                     type="button"
                     onClick={() => applyPreset(p)}
                     aria-pressed={activePreset === p.id}
-                    className={`w-full h-20 rounded-xl border overflow-hidden flex items-center justify-center px-2 cursor-pointer ${bd} ${
-                      activePreset === p.id ? 'ring-2 ring-indigo-400 border-transparent' : 'border-neutral-800 hover:border-neutral-500'
+                    className={`w-full h-20 rounded-[3px] border overflow-hidden flex items-center justify-center px-2 cursor-pointer ${bd} ${
+                      activePreset === p.id ? 'ring-2 ring-signal-400 border-transparent' : 'border-steel-800 hover:border-steel-500'
                     }`}
                   >
                     <span
-                      className="truncate text-xl leading-tight"
+                      className="text-lg leading-[1.1] text-center line-clamp-2 break-words"
                       style={{
                         fontFamily: `"${o.fontFamily}"`,
                         fontWeight: Number(o.fontWeight),
@@ -410,7 +418,7 @@ export function TransparentTextStudio() {
                       type="button"
                       aria-label={`Delete ${p.name}`}
                       onClick={() => deleteStyle(p.id)}
-                      className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-neutral-800 border border-neutral-600 flex items-center justify-center cursor-pointer"
+                      className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-steel-800 border border-steel-600 flex items-center justify-center cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -422,7 +430,7 @@ export function TransparentTextStudio() {
               <button
                 type="button"
                 onClick={saveCurrentStyle}
-                className="h-20 rounded-xl border border-dashed border-neutral-700 hover:border-neutral-500 text-sm text-neutral-300 flex items-center justify-center gap-2 cursor-pointer"
+                className="h-20 rounded-[3px] border border-dashed border-steel-700 hover:border-steel-500 text-sm text-steel-300 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Save current
@@ -430,12 +438,12 @@ export function TransparentTextStudio() {
             )}
           </div>
           {category === 'mine' && myStyles.length === 0 && (
-            <p className="text-xs text-neutral-500">Save the look you've built to reuse it. Styles are kept on this device.</p>
+            <p className="text-xs text-steel-500">Save the look you've built to reuse it. Styles are kept on this device.</p>
           )}
         </div>
 
         {/* Fine-tune */}
-        <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-5">
+        <div className="panel p-4 space-y-5">
           <Segmented<Tab>
             ariaLabel="Settings"
             value={tab}
@@ -452,7 +460,7 @@ export function TransparentTextStudio() {
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
-                  <span className="block text-[13px] text-neutral-300 mb-1">Font</span>
+                  <span className="block text-[13px] text-steel-300 mb-1">Font</span>
                   <FontPicker
                     value={options.fontFamily}
                     sampleText={options.text}
@@ -460,7 +468,7 @@ export function TransparentTextStudio() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="weight-select" className="block text-[13px] text-neutral-300 mb-1">
+                  <label htmlFor="weight-select" className="block text-[13px] text-steel-300 mb-1">
                     Weight
                   </label>
                   <select
@@ -468,7 +476,7 @@ export function TransparentTextStudio() {
                     value={String(options.fontWeight)}
                     disabled={weightsFor(options.fontFamily).length < 2}
                     onChange={(e) => set('fontWeight', e.target.value)}
-                    className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-2 text-sm text-neutral-100 disabled:opacity-50"
+                    className="w-full min-h-11 well rounded-[3px] px-2 text-sm text-steel-100 disabled:opacity-50"
                   >
                     {weightsFor(options.fontFamily).map((w) => (
                       <option key={w} value={w}>
@@ -558,7 +566,7 @@ export function TransparentTextStudio() {
                 </>
               )}
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle
                   label="Outline"
                   checked={options.hasStroke}
@@ -571,7 +579,7 @@ export function TransparentTextStudio() {
                   </>
                 )}
               </div>
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle label="Second outline" hint="Varsity / sticker look" checked={options.hasOuterStroke} onChange={(v) => set('hasOuterStroke', v)} />
                 {options.hasOuterStroke && (
                   <>
@@ -593,10 +601,10 @@ export function TransparentTextStudio() {
                       type="button"
                       aria-pressed={options.frameStyle === f.id}
                       onClick={() => setOptions((p) => ({ ...p, frameStyle: f.id, curved: f.id !== 'none' ? false : p.curved }))}
-                      className={`min-h-11 rounded-xl text-[13px] font-semibold border cursor-pointer ${
+                      className={`min-h-11 rounded-[3px] text-[13px] font-semibold border cursor-pointer ${
                         options.frameStyle === f.id
-                          ? 'bg-neutral-800 border-indigo-400 text-white'
-                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                          ? 'key-on'
+                          : 'key text-steel-300'
                       }`}
                     >
                       {f.label}
@@ -613,13 +621,13 @@ export function TransparentTextStudio() {
                           aria-label="Stamp top line"
                           value={options.specHeaderText}
                           onChange={(e) => set('specHeaderText', e.target.value)}
-                          className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm font-mono text-neutral-200"
+                          className="w-full min-h-11 well rounded-[3px] px-3 text-sm font-mono text-steel-200"
                         />
                         <input
                           aria-label="Stamp bottom line"
                           value={options.specFooterText}
                           onChange={(e) => set('specFooterText', e.target.value)}
-                          className="w-full min-h-11 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-sm font-mono text-neutral-200"
+                          className="w-full min-h-11 well rounded-[3px] px-3 text-sm font-mono text-steel-200"
                         />
                       </>
                     )}
@@ -627,7 +635,7 @@ export function TransparentTextStudio() {
                 )}
               </Panel>
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle
                   label="Puff print"
                   hint="Soft raised bubble look — works best on its own, without 3D"
@@ -643,7 +651,7 @@ export function TransparentTextStudio() {
                 )}
               </div>
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Slider label="Distressed / worn" value={options.distressAmount} min={0} max={100} unit="%" onChange={(v) => set('distressAmount', v)} />
                 <Toggle
                   label="Raised silicone look"
@@ -653,7 +661,7 @@ export function TransparentTextStudio() {
                 />
               </div>
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle label="Shadow" checked={options.hasShadow} onChange={(v) => set('hasShadow', v)} />
                 {options.hasShadow && (
                   <>
@@ -672,7 +680,7 @@ export function TransparentTextStudio() {
                 )}
               </div>
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle label="3D" hint="Extrusion, long shadow and stacked styles" checked={options.has3D} onChange={(v) => set('has3D', v)} />
                 {options.has3D && (
                   <div className="space-y-4">
@@ -683,10 +691,10 @@ export function TransparentTextStudio() {
                           type="button"
                           aria-pressed={options.style3D === st.id}
                           onClick={() => set('style3D', st.id)}
-                          className={`min-h-11 rounded-xl text-[13px] font-semibold border cursor-pointer ${
+                          className={`min-h-11 rounded-[3px] text-[13px] font-semibold border cursor-pointer ${
                             options.style3D === st.id
-                              ? 'bg-neutral-800 border-indigo-400 text-white'
-                              : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                              ? 'key-on'
+                              : 'key text-steel-300'
                           }`}
                         >
                           {st.label}
@@ -694,7 +702,7 @@ export function TransparentTextStudio() {
                       ))}
                     </div>
                     <div>
-                      <span className="block text-[13px] text-neutral-300 mb-1">Direction</span>
+                      <span className="block text-[13px] text-steel-300 mb-1">Direction</span>
                       <div className="grid grid-cols-8 gap-1" role="group" aria-label="3D direction">
                         {DIRECTIONS.map((d) => (
                           <button
@@ -703,8 +711,8 @@ export function TransparentTextStudio() {
                             aria-label={d.label}
                             aria-pressed={options.angle3D === d.angle}
                             onClick={() => set('angle3D', d.angle)}
-                            className={`h-10 rounded-lg text-lg border cursor-pointer ${
-                              options.angle3D === d.angle ? 'bg-white text-neutral-950 border-white' : 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                            className={`h-10 rounded-[3px] text-lg border cursor-pointer ${
+                              options.angle3D === d.angle ? 'key-on' : 'key text-steel-300'
                             }`}
                           >
                             {d.arrow}
@@ -735,7 +743,7 @@ export function TransparentTextStudio() {
                 )}
               </div>
 
-              <div className="border-t border-neutral-800 pt-4 space-y-3">
+              <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle
                   label="Arc"
                   hint={isVertical ? 'Switch to Horizontal to use the arc' : 'Bend text into a curve (no frame or 3D)'}

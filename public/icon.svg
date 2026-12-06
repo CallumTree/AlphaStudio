@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <pattern id="c" width="64" height="64" patternUnits="userSpaceOnUse">
-      <rect width="64" height="64" fill="#17171a"/>
-      <rect width="32" height="32" fill="#232327"/>
-      <rect x="32" y="32" width="32" height="32" fill="#232327"/>
-    </pattern>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a5666"/>
+      <stop offset="1" stop-color="#1b2128"/>
+    </linearGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.48" stop-color="#bac5d1"/>
+      <stop offset="0.52" stop-color="#4a5666"/>
+      <stop offset="1" stop-color="#dce3ea"/>
+    </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#c)"/>
-  <path d="M256 96 L400 416 H330 L302 350 H210 L182 416 H112 Z M232 296 H280 L256 236 Z" fill="#F2F2F7"/>
-  <rect x="96" y="440" width="320" height="18" rx="9" fill="#6366f1"/>
+  <path d="M0 0 H440 L512 72 V512 H72 L0 440 Z" fill="url(#steel)"/>
+  <path d="M6 6 H437 L506 75 V506 H75 L6 437 Z" fill="none" stroke="#8193a6" stroke-opacity=".5" stroke-width="4"/>
+  <path d="M256 92 L404 412 H334 L306 348 H206 L178 412 H108 Z M230 292 H282 L256 232 Z" fill="url(#chrome)"/>
+  <rect x="108" y="438" width="296" height="16" fill="#f23a2b"/>
 </svg>
