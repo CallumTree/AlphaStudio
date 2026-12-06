@@ -100,13 +100,13 @@ export function FontPicker({ value, onChange, sampleText }: { value: string; onC
 
       {open &&
         createPortal(
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70" onClick={() => setOpen(false)}>
+        <div className="fade-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70" onClick={() => setOpen(false)}>
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Choose a font"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg h-[88vh] sm:h-[80vh] panel flex flex-col overflow-hidden"
+            className="sheet-up w-full sm:max-w-lg h-[88vh] sm:h-[80vh] panel flex flex-col overflow-hidden"
           >
             <div className="p-3 space-y-3 border-b border-steel-800">
               <div className="flex items-center gap-2">

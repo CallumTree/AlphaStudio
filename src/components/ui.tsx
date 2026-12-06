@@ -82,7 +82,7 @@ export function Toggle({
       <span className="flex items-center gap-2 shrink-0">
         <span
           className={`w-2 h-2 rounded-full transition-colors ${
-            checked ? 'bg-signal-500 shadow-[0_0_8px_2px_rgba(242,58,43,0.7)]' : 'bg-steel-700'
+            checked ? 'lamp-on bg-signal-500 shadow-[0_0_8px_2px_rgba(242,58,43,0.7)]' : 'bg-steel-700'
           }`}
         />
         <span className="relative w-12 h-7 well rounded-[3px]">

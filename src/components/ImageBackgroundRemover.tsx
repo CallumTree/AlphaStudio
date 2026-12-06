@@ -30,6 +30,7 @@ import {
 import { SAMPLE_IMAGES } from '../utils/sampleImages';
 import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, slugify } from '../utils/exportImage';
 import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
+import { useTween } from '../utils/useTween';
 
 type Mode = 'ai' | 'white' | 'wand' | 'brush';
 type ViewMode = 'compare' | 'cutout' | 'original';
@@ -87,6 +88,8 @@ export function ImageBackgroundRemover() {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [scanKey, setScanKey] = useState(0);
+  const [savedAt, setSavedAt] = useState(0);
 
   // History (kept in refs so handlers never see stale copies)
   const historyRef = useRef<ImageData[]>([]);
@@ -105,6 +108,8 @@ export function ImageBackgroundRemover() {
 
   const touch = isTouchDevice();
   const stickerPad = sticker ? stickerWidth * 2 + STICKER_SHADOW : 0;
+  const shownW = useTween(dims.width + stickerPad * 2);
+  const shownH = useTween(dims.height + stickerPad * 2);
 
   /** Result + optional sticker outline: what gets exported. */
   const composeFinal = useCallback((): HTMLCanvasElement | null => {
@@ -359,6 +364,7 @@ export function ImageBackgroundRemover() {
       });
       setAiStatus('Done');
       setViewMode('compare');
+      setScanKey((k) => k + 1);
     } catch (err) {
       console.error('AI removal error:', err);
       const msg = err instanceof Error ? err.message : 'AI cutout failed';
@@ -505,7 +511,11 @@ export function ImageBackgroundRemover() {
     setSaving(true);
     try {
       const blob = await canvasToBlob(final);
-      await saveImage(blob, `${imageName}-transparent.png`);
+      const result = await saveImage(blob, `${imageName}-transparent.png`);
+      if (result !== 'cancelled') {
+        setSavedAt(Date.now());
+        setTimeout(() => setSavedAt(0), 1500);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -665,6 +675,15 @@ export function ImageBackgroundRemover() {
             <div className="brackets" aria-hidden="true" />
             <div className="ruler-x" aria-hidden="true" />
             <div className="ruler-y" aria-hidden="true" />
+            {aiBusy && <div className="scan-line scan-loop" aria-hidden="true" />}
+            {!aiBusy && scanKey > 0 && <div key={scanKey} className="scan-line" aria-hidden="true" />}
+            {savedAt > 0 && (
+              <div key={savedAt} className="stamp absolute inset-0 z-[8] flex items-center justify-center pointer-events-none" role="status">
+                <span className="font-display text-sm sm:text-base text-signal-300 uppercase border-2 border-signal-500 bg-steel-950/70 px-5 py-2.5 -rotate-6 shadow-[0_0_24px_rgba(242,58,43,0.45)]">
+                  Saved
+                </span>
+              </div>
+            )}
             <div ref={wrapRef} className="relative inline-block max-w-full">
               <canvas
                 ref={displayCanvasRef}
@@ -733,7 +752,7 @@ export function ImageBackgroundRemover() {
               <span className="hidden sm:inline">Reset</span>
             </Button>
             <span className="readout text-[13px] hidden md:inline">
-              {dims.width + stickerPad * 2}×{dims.height + stickerPad * 2}px
+              {shownW} × {shownH} px
             </span>
             <div className="flex-1" />
             {canCopyImages() && (
@@ -742,7 +761,7 @@ export function ImageBackgroundRemover() {
                 {copied ? 'Copied' : 'Copy'}
               </Button>
             )}
-            <Button variant="primary" onClick={handleSave} disabled={saving} className="flex-1 sm:flex-none">
+            <Button variant="primary" onClick={handleSave} disabled={saving} className={`flex-1 sm:flex-none ${saving ? 'busy-stripes' : ''}`}>
               {touch && canShareFiles() ? <Share2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
               {touch && canShareFiles() ? 'Save / Share' : 'Download'}
             </Button>
@@ -791,11 +810,12 @@ export function ImageBackgroundRemover() {
         />
 
         {mode === 'ai' && (
+          <div key="ai" className="boot-in">
           <Panel>
             <p className="text-sm text-steel-400">
               AI finds the subject and removes everything else. Best for people, products and photos.
             </p>
-            <Button variant="primary" className="w-full" onClick={runAi} disabled={aiBusy}>
+            <Button variant="primary" className={`w-full ${aiBusy ? 'busy-stripes' : ''}`} onClick={runAi} disabled={aiBusy}>
               {aiBusy ? (
                 <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
@@ -833,9 +853,11 @@ export function ImageBackgroundRemover() {
               .
             </p>
           </Panel>
+          </div>
         )}
 
         {mode === 'white' && (
+          <div key="white" className="boot-in">
           <Panel>
             <p className="text-sm text-steel-400">
               For text, logos and line art on a plain background. Keeps every thin stroke.
@@ -873,9 +895,11 @@ export function ImageBackgroundRemover() {
             )}
             <p className="text-xs text-steel-500">Change a setting, then press Remove again.</p>
           </Panel>
+          </div>
         )}
 
         {mode === 'wand' && (
+          <div key="wand" className="boot-in">
           <Panel>
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-steel-400">Tap a colour on the image to remove it.</p>
@@ -889,9 +913,11 @@ export function ImageBackgroundRemover() {
             <Slider label="Edge softness" value={wandFeather} min={0} max={15} onChange={setWandFeather} />
             <Toggle label="Connected area only" hint="Off = remove that colour everywhere" checked={wandContiguous} onChange={setWandContiguous} />
           </Panel>
+          </div>
         )}
 
         {mode === 'brush' && (
+          <div key="brush" className="boot-in">
           <Panel>
             <Segmented<'erase' | 'restore'>
               ariaLabel="Brush"
@@ -905,6 +931,7 @@ export function ImageBackgroundRemover() {
             <Slider label="Brush size" value={brushSize} min={6} max={90} unit="px" onChange={setBrushSize} />
             <p className="text-xs text-steel-500">Tip: zoom the page with two fingers for fine detail.</p>
           </Panel>
+          </div>
         )}
 
         <Panel title="Finish">

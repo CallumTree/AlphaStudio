@@ -60,11 +60,11 @@ export default function App() {
         </div>
         <h1 className="sr-only sm:hidden">{INTRO[tab].title}</h1>
 
-        <div hidden={tab !== 'text'}>
+        <div hidden={tab !== 'text'} className="boot-in">
           <TransparentTextStudio />
         </div>
         {visited.cutout && (
-          <div hidden={tab !== 'cutout'}>
+          <div hidden={tab !== 'cutout'} className="boot-in">
             <Suspense fallback={<div className="py-24 text-center text-sm text-steel-500">Loading…</div>}>
               <ImageBackgroundRemover />
             </Suspense>

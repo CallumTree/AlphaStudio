@@ -11,6 +11,7 @@ import {
 import { PRESETS, PRESET_CATEGORIES, Preset, PresetCategory, PreviewBackdrop, loadMyStyles, saveMyStyles } from '../utils/presets';
 import { WEIGHT_LABELS, weightsFor, nearestWeight, ensureFont } from '../utils/fonts';
 import { FontPicker } from './FontPicker';
+import { useTween } from '../utils/useTween';
 import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, downloadBlob, slugify } from '../utils/exportImage';
 import { Slider, Toggle, Segmented, Panel, PanelHeading, Button, Swatches, isTouchDevice } from './ui';
 
@@ -90,6 +91,8 @@ export function TransparentTextStudio() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scanKey, setScanKey] = useState(0);
+  const [savedAt, setSavedAt] = useState(0);
 
   const previewRef = useRef<HTMLCanvasElement | null>(null);
   const touch = isTouchDevice();
@@ -137,6 +140,8 @@ export function TransparentTextStudio() {
   }, [exportSize, baseW, baseH]);
   const exportW = Math.round(baseW * exportScale);
   const exportH = Math.round(baseH * exportScale);
+  const shownW = useTween(exportW);
+  const shownH = useTween(exportH);
 
   const fileBase = slugify(options.text, 'alphastudio');
 
@@ -150,7 +155,11 @@ export function TransparentTextStudio() {
       await new Promise((r) => setTimeout(r, 30));
       const canvas = renderTextToCanvas({ ...options, scale: exportScale });
       const blob = await canvasToBlob(canvas);
-      await saveImage(blob, `${fileBase}-${canvas.width}px.png`);
+      const result = await saveImage(blob, `${fileBase}-${canvas.width}px.png`);
+      if (result !== 'cancelled') {
+        setSavedAt(Date.now());
+        setTimeout(() => setSavedAt(0), 1500);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -192,6 +201,7 @@ export function TransparentTextStudio() {
     }));
     if (p.backdrop) setBackdrop(p.backdrop);
     setActivePreset(p.id);
+    setScanKey((k) => k + 1);
   };
 
   const saveCurrentStyle = () => {
@@ -261,7 +271,7 @@ export function TransparentTextStudio() {
             {copied ? 'Copied' : 'Copy'}
           </Button>
         )}
-        <Button variant="primary" onClick={handleSave} disabled={busy || !options.text.trim()}>
+        <Button variant="primary" onClick={handleSave} disabled={busy || !options.text.trim()} className={busy ? 'busy-stripes' : ''}>
           {touch && canShareFiles() ? <Share2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
           {busy ? 'Saving…' : touch && canShareFiles() ? 'Save / Share' : 'Download PNG'}
         </Button>
@@ -287,6 +297,14 @@ export function TransparentTextStudio() {
             <div className="brackets" aria-hidden="true" />
             <div className="ruler-x" aria-hidden="true" />
             <div className="ruler-y" aria-hidden="true" />
+            {scanKey > 0 && <div key={scanKey} className="scan-line" aria-hidden="true" />}
+            {savedAt > 0 && (
+              <div key={savedAt} className="stamp absolute inset-0 z-[8] flex items-center justify-center pointer-events-none" role="status">
+                <span className="font-display text-sm sm:text-base text-signal-300 uppercase border-2 border-signal-500 bg-steel-950/70 px-5 py-2.5 -rotate-6 shadow-[0_0_24px_rgba(242,58,43,0.45)]">
+                  Saved
+                </span>
+              </div>
+            )}
             <canvas
               ref={previewRef}
               aria-label="Preview of your design"
@@ -296,7 +314,7 @@ export function TransparentTextStudio() {
           {/* bezel strip: live readout + garment colours */}
           <div className="flex items-center gap-3 px-3 py-2 border-t border-steel-950 bg-steel-800/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
             <span className="readout text-[13px] whitespace-nowrap">
-              {exportW} × {exportH} px
+              {shownW} × {shownH} px
             </span>
             <span className="hidden sm:inline text-xs text-steel-400 truncate">
               {isGarment ? 'Garment preview, export stays transparent' : 'Transparent background'}
@@ -366,11 +384,11 @@ export function TransparentTextStudio() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-2">
-            {shownPresets.map((p) => {
+            {shownPresets.map((p, i) => {
               const bd = BACKDROPS.find((b) => b.id === p.backdrop)?.className ?? 'checkerboard-dark';
               const o = { ...DEFAULT_TEXT_OPTIONS, ...p.options };
               return (
-                <div key={p.id} className="relative">
+                <div key={`${category}-${p.id}`} className="relative flicker-on" style={{ animationDelay: `${i * 45}ms` }}>
                   <button
                     type="button"
                     onClick={() => applyPreset(p)}
@@ -457,7 +475,7 @@ export function TransparentTextStudio() {
           />
 
           {tab === 'text' && (
-            <div className="space-y-4">
+            <div key="text" className="boot-in space-y-4">
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
                   <span className="block text-[13px] text-steel-300 mb-1">Font</span>
@@ -536,7 +554,7 @@ export function TransparentTextStudio() {
           )}
 
           {tab === 'colour' && (
-            <div className="space-y-5">
+            <div key="colour" className="boot-in space-y-5">
               <Segmented
                 ariaLabel="Fill"
                 value={options.fillType === 'gradient-radial' ? 'gradient-linear' : options.fillType}
@@ -592,7 +610,7 @@ export function TransparentTextStudio() {
           )}
 
           {tab === 'effects' && (
-            <div className="space-y-5">
+            <div key="effects" className="boot-in space-y-5">
               <Panel title="Frame">
                 <div className="grid grid-cols-3 gap-2">
                   {FRAMES.map((f) => (

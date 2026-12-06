@@ -403,3 +403,124 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     linear-gradient(180deg, #8193a6, #36404c);
   box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.6);
 }
+
+/* ============================================================
+   Motion — every animation answers something the user did.
+   ============================================================ */
+
+/* indicator bar on a selected key slides out from the centre */
+@keyframes bar-in {
+  from { transform: scaleX(0); opacity: 0.4; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+.key-on::after {
+  animation: bar-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* CRT-style flicker for lamps, cards and stamps */
+@keyframes flicker-on {
+  0% { opacity: 0; }
+  12% { opacity: 0.9; }
+  20% { opacity: 0.15; }
+  34% { opacity: 1; }
+  44% { opacity: 0.55; }
+  100% { opacity: 1; }
+}
+.flicker-on {
+  animation: flicker-on 420ms steps(1, end) both;
+}
+.lamp-on {
+  animation: flicker-on 300ms steps(1, end) both;
+}
+
+/* a scan line sweeps the monitor when the design changes */
+@keyframes scan-sweep {
+  0% { transform: translateY(-10%); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(1100%); opacity: 0; }
+}
+.scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 9%;
+  pointer-events: none;
+  z-index: 7;
+  background: linear-gradient(180deg, transparent, rgba(143, 227, 255, 0.10) 70%, rgba(143, 227, 255, 0.55) 97%, transparent);
+  border-bottom: 1px solid rgba(143, 227, 255, 0.85);
+  box-shadow: 0 2px 14px rgba(143, 227, 255, 0.5);
+  animation: scan-sweep 650ms cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+/* while the AI is working the beam keeps scanning */
+.scan-line.scan-loop {
+  animation: scan-sweep 1.6s linear infinite;
+}
+
+/* switching tools powers the panel on */
+@keyframes boot-in {
+  0% { clip-path: inset(0 0 100% 0); opacity: 0.4; }
+  100% { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+.boot-in {
+  animation: boot-in 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* "Saved" stamp on the monitor */
+@keyframes stamp {
+  0% { opacity: 0; transform: scale(1.25); }
+  12% { opacity: 1; transform: scale(1); }
+  18% { opacity: 0.3; }
+  26% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.stamp {
+  animation: stamp 1.4s ease-out both;
+}
+
+/* hazard stripes on a busy button */
+@keyframes stripes {
+  to { background-position: 28px 0; }
+}
+.busy-stripes {
+  background-image: repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.22) 0 7px, transparent 7px 14px),
+    linear-gradient(180deg, var(--color-signal-500), var(--color-signal-700)) !important;
+  background-size: 28px 100%, 100% 100% !important;
+  animation: stripes 600ms linear infinite;
+}
+
+/* bottom sheet slides up */
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.sheet-up {
+  animation: sheet-up 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+.fade-in {
+  animation: fade-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .key-on::after,
+  .flicker-on,
+  .lamp-on,
+  .scan-line,
+  .boot-in,
+  .stamp,
+  .busy-stripes,
+  .sheet-up,
+  .fade-in,
+  .crt-on {
+    animation: none !important;
+  }
+  .scan-line,
+  .stamp {
+    display: none;
+  }
+}
