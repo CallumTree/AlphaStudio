@@ -8,6 +8,7 @@
 
 export type FontCategory =
   | 'sans'
+  | 'bubble'
   | 'condensed'
   | 'serif'
   | 'slab'
@@ -23,6 +24,7 @@ export type FontCategory =
 
 export const FONT_CATEGORIES: { id: FontCategory; label: string }[] = [
   { id: 'sans', label: 'Bold sans' },
+  { id: 'bubble', label: 'Rounded & bubble' },
   { id: 'condensed', label: 'Condensed' },
   { id: 'serif', label: 'Serif' },
   { id: 'slab', label: 'Slab' },
@@ -63,8 +65,26 @@ export const FONTS: FontDef[] = [
   { name: 'Archivo', cat: 'sans', w: ['400', '700', '900'] },
   one('Russo One', 'sans'),
   one('Tilt Warp', 'sans'),
-  one('Lilita One', 'sans'),
-  one('Titan One', 'sans'),
+  one('Lilita One', 'bubble'),
+  one('Titan One', 'bubble'),
+
+  // Rounded & bubble
+  { name: 'Fredoka', cat: 'bubble', w: ['400', '500', '600', '700'] },
+  { name: 'Baloo 2', cat: 'bubble', w: ['400', '600', '700', '800'] },
+  { name: 'Nunito', cat: 'bubble', w: ['400', '700', '800', '900'], ital: true },
+  { name: 'Sniglet', cat: 'bubble', w: ['400', '800'] },
+  { name: 'Gluten', cat: 'bubble', w: ['400', '600', '800', '900'] },
+  { name: 'Grandstander', cat: 'bubble', w: ['400', '700', '900'], ital: true },
+  one('Chewy', 'bubble'),
+  one('Modak', 'bubble'),
+  one('Rubik Bubbles', 'bubble'),
+  one('Rubik Puddles', 'bubble'),
+  one('Coiny', 'bubble'),
+  one('Varela Round', 'bubble'),
+  one('Bubblegum Sans', 'bubble'),
+  one('Cherry Bomb One', 'bubble'),
+  one('Mochiy Pop One', 'bubble'),
+  one('Dela Gothic One', 'bubble'),
 
   // Condensed
   one('Anton', 'condensed'),
@@ -157,7 +177,7 @@ export const FONTS: FontDef[] = [
   one('Fascinate', 'retro'),
   one('Faster One', 'retro'),
   one('Lobster Two', 'retro'),
-  one('Bagel Fat One', 'retro'),
+  one('Bagel Fat One', 'bubble'),
   one('Rampart One', 'retro'),
 
   // Varsity & sport

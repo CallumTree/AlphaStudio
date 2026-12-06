@@ -73,6 +73,12 @@ export interface TextOptions {
   // 3D Silicone / High-Density Tonal Emboss
   siliconeEmboss: boolean;
 
+  // Puff print: soft, rounded, raised look
+  puffPrint: boolean;
+  puffSize: number; // 10-100 how rounded / thick
+  puffShine: number; // 0-100 highlight strength
+  puffShadow: boolean; // soft contact shadow under the print
+
   // Industrial Technical Frame / Stamp
   frameStyle: TechnicalFrameStyle;
   frameStrokeWidth: number; // 1 to 10 px
@@ -133,6 +139,11 @@ export const DEFAULT_TEXT_OPTIONS: TextOptions = {
   color3DEnd: '#6B7280',
 
   siliconeEmboss: false,
+
+  puffPrint: false,
+  puffSize: 50,
+  puffShine: 40,
+  puffShadow: true,
 
   frameStyle: 'none',
   frameStrokeWidth: 3,
@@ -1043,6 +1054,107 @@ function drawTypographyPass(
   });
 }
 
+/** Three-pass separable box blur ≈ gaussian, on a single float channel. */
+function blurChannel(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  const a = Float32Array.from(src);
+  if (r < 1) return a;
+  const b = new Float32Array(w * h);
+  const norm = 1 / (2 * r + 1);
+  for (let pass = 0; pass < 3; pass++) {
+    // horizontal: a -> b
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += a[row + Math.min(w - 1, Math.max(0, k))];
+      for (let x = 0; x < w; x++) {
+        b[row + x] = sum * norm;
+        sum += a[row + Math.min(w - 1, x + r + 1)] - a[row + Math.max(0, x - r)];
+      }
+    }
+    // vertical: b -> a
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += b[Math.min(h - 1, Math.max(0, k)) * w + x];
+      for (let y = 0; y < h; y++) {
+        a[y * w + x] = sum * norm;
+        sum += b[Math.min(h - 1, y + r + 1) * w + x] - b[Math.max(0, y - r) * w + x];
+      }
+    }
+  }
+  return a;
+}
+
+/**
+ * Puff print: treats the artwork's coverage as a height map, blurs it into
+ * soft domes, then lights it from the top-left so letters look inflated.
+ */
+function applyPuffPrint(source: HTMLCanvasElement, o: TextOptions, renderScale: number): HTMLCanvasElement {
+  const w = source.width;
+  const h = source.height;
+  const sctx = source.getContext('2d', { willReadFrequently: true });
+  if (!sctx || w === 0 || h === 0) return source;
+  const img = sctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  const alpha = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) alpha[i] = d[i * 4 + 3] / 255;
+
+  const r = Math.max(1, Math.round(o.fontSize * renderScale * 0.07 * (o.puffSize / 50)));
+  const height = blurChannel(alpha, w, h, Math.max(1, Math.round(r / 1.7)));
+
+  // light from top-left, viewer straight on
+  let lx = -0.45, ly = -0.6, lz = 0.66;
+  const ll = Math.hypot(lx, ly, lz);
+  lx /= ll; ly /= ll; lz /= ll;
+  let hx = lx, hy = ly, hz = lz + 1;
+  const hl = Math.hypot(hx, hy, hz);
+  hx /= hl; hy /= hl; hz /= hl;
+  const slope = r * 1.6; // how steep the dome edges are
+  const shine = o.puffShine / 100;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const a = d[i * 4 + 3];
+      if (a === 0) continue;
+      const xl = height[y * w + Math.max(0, x - 1)];
+      const xr = height[y * w + Math.min(w - 1, x + 1)];
+      const yu = height[Math.max(0, y - 1) * w + x];
+      const yd = height[Math.min(h - 1, y + 1) * w + x];
+      let nx = -(xr - xl) * slope;
+      let ny = -(yd - yu) * slope;
+      let nz = 1;
+      const nl = Math.hypot(nx, ny, nz);
+      nx /= nl; ny /= nl; nz /= nl;
+      const diffuse = Math.max(0, nx * lx + ny * ly + nz * lz);
+      const spec = Math.pow(Math.max(0, nx * hx + ny * hy + nz * hz), 28) * shine;
+      // flat areas ≈ 1.0, lit edges brighter, far edges darker
+      const f = 0.42 + 0.72 * diffuse;
+      const p = i * 4;
+      d[p] = Math.min(255, d[p] * f + 255 * spec * 0.85);
+      d[p + 1] = Math.min(255, d[p + 1] * f + 255 * spec * 0.85);
+      d[p + 2] = Math.min(255, d[p + 2] * f + 255 * spec * 0.85);
+    }
+  }
+
+  const shaded = document.createElement('canvas');
+  shaded.width = w;
+  shaded.height = h;
+  shaded.getContext('2d')!.putImageData(img, 0, 0);
+  if (!o.puffShadow) return shaded;
+
+  // soft contact shadow so the print looks raised off the fabric
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d')!;
+  octx.shadowColor = 'rgba(0,0,0,0.38)';
+  octx.shadowBlur = r * 1.2;
+  octx.shadowOffsetY = Math.max(1, r * 0.45);
+  octx.drawImage(shaded, 0, 0);
+  return out;
+}
+
 /** How far the 3D effect reaches, in 1x pixels. */
 function reach3D(o: TextOptions): number {
   if (o.style3D === 'long') return o.depth3D * 4;
@@ -1250,6 +1362,9 @@ export function renderTextToCanvas(options: TextOptions): HTMLCanvasElement {
   }
 
   // 6. Apply 3D Silicone / High-Density Emboss raised bevels if enabled
+  if (options.puffPrint) {
+    return applyPuffPrint(artCanvas, options, renderScale);
+  }
   if (options.siliconeEmboss) {
     return applySiliconeEmboss(artCanvas, options, renderScale);
   }
@@ -1414,6 +1529,9 @@ function renderCurvedTextCanvas(
     );
   }
 
+  if (options.puffPrint) {
+    return applyPuffPrint(artCanvas, options, renderScale);
+  }
   if (options.siliconeEmboss) {
     return applySiliconeEmboss(artCanvas, options, renderScale);
   }

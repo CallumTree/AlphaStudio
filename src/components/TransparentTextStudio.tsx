@@ -20,9 +20,13 @@ const BACKDROPS: { id: PreviewBackdrop; label: string; className: string }[] = [
   { id: 'jet-black', label: 'Black garment', className: 'swatch-jet-black' },
   { id: 'washed-charcoal', label: 'Charcoal garment', className: 'swatch-washed-charcoal' },
   { id: 'concrete-grey', label: 'Grey garment', className: 'swatch-concrete-grey' },
+  { id: 'blush', label: 'Blush garment', className: 'swatch-blush' },
+  { id: 'sage', label: 'Sage garment', className: 'swatch-sage' },
+  { id: 'cream', label: 'Cream garment', className: 'swatch-cream' },
+  { id: 'baby-blue', label: 'Baby blue garment', className: 'swatch-baby-blue' },
 ];
 
-const INK_COLOURS = ['#F2F2F7', '#0A0A0A', '#8E8E93', '#F3E9D2', '#D4AF37', '#B91C1C', '#1D4ED8', '#F4A63A'];
+const INK_COLOURS = ['#F2F2F7', '#0A0A0A', '#8E8E93', '#F3E9D2', '#F6D9DE', '#B9C4AA', '#BCD1E3', '#D4AF37', '#B91C1C', '#1D4ED8', '#F4A63A'];
 
 const FRAMES: { id: TechnicalFrameStyle; label: string }[] = [
   { id: 'none', label: 'None' },
@@ -78,7 +82,7 @@ export function TransparentTextStudio() {
   const [options, setOptions] = useState<TextOptions>(DEFAULT_TEXT_OPTIONS);
   const [backdrop, setBackdrop] = useState<PreviewBackdrop>('check-dark');
   const [tab, setTab] = useState<Tab>('text');
-  const [category, setCategory] = useState<PresetCategory>('streetwear');
+  const [category, setCategory] = useState<PresetCategory>('puff');
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [myStyles, setMyStyles] = useState<Preset[]>(() => loadMyStyles());
   const [exportSize, setExportSize] = useState<ExportSize>('4');
@@ -168,6 +172,7 @@ export function TransparentTextStudio() {
     options.fillType !== 'gold' &&
     !options.curved &&
     !options.siliconeEmboss &&
+    !options.puffPrint &&
     !options.has3D &&
     !options.hasOuterStroke &&
     options.distressAmount === 0;
@@ -289,7 +294,7 @@ export function TransparentTextStudio() {
                 Preview only · export is transparent
               </span>
             )}
-            <div className="absolute top-2 right-2 flex gap-1.5" role="group" aria-label="Preview background">
+            <div className="absolute top-2 right-2 left-2 flex justify-end gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Preview background">
               {BACKDROPS.map((b) => (
                 <button
                   key={b.id}
@@ -298,7 +303,7 @@ export function TransparentTextStudio() {
                   title={b.label}
                   aria-pressed={backdrop === b.id}
                   onClick={() => setBackdrop(b.id)}
-                  className={`w-7 h-7 rounded-full border cursor-pointer ${b.className} ${
+                  className={`shrink-0 w-7 h-7 rounded-full border cursor-pointer ${b.className} ${
                     backdrop === b.id ? 'ring-2 ring-indigo-400 border-white' : 'border-neutral-600'
                   }`}
                 />
@@ -390,7 +395,11 @@ export function TransparentTextStudio() {
                             : o.fillType === 'solid' && isDark(o.fillColor) && !(p.backdrop ?? '').includes('grey')
                             ? '1px #6b6b70'
                             : undefined,
-                        textShadow: o.hasShadow ? `2px 2px 0 ${o.shadowColor}` : undefined,
+                        textShadow: o.puffPrint
+                          ? '0 -1px 0 rgba(255,255,255,0.45), 0 2px 3px rgba(0,0,0,0.35)'
+                          : o.hasShadow
+                          ? `2px 2px 0 ${o.shadowColor}`
+                          : undefined,
                       }}
                     >
                       {p.name}
@@ -619,8 +628,29 @@ export function TransparentTextStudio() {
               </Panel>
 
               <div className="border-t border-neutral-800 pt-4 space-y-3">
+                <Toggle
+                  label="Puff print"
+                  hint="Soft raised bubble look — works best on its own, without 3D"
+                  checked={options.puffPrint}
+                  onChange={(v) => setOptions((p) => ({ ...p, puffPrint: v, siliconeEmboss: v ? false : p.siliconeEmboss }))}
+                />
+                {options.puffPrint && (
+                  <>
+                    <Slider label="Puffiness" value={options.puffSize} min={10} max={100} unit="%" onChange={(v) => set('puffSize', v)} />
+                    <Slider label="Shine" value={options.puffShine} min={0} max={100} unit="%" onChange={(v) => set('puffShine', v)} />
+                    <Toggle label="Soft shadow underneath" hint="Turn off for the print file" checked={options.puffShadow} onChange={(v) => set('puffShadow', v)} />
+                  </>
+                )}
+              </div>
+
+              <div className="border-t border-neutral-800 pt-4 space-y-3">
                 <Slider label="Distressed / worn" value={options.distressAmount} min={0} max={100} unit="%" onChange={(v) => set('distressAmount', v)} />
-                <Toggle label="Raised silicone look" hint="Puff / high-density print preview" checked={options.siliconeEmboss} onChange={(v) => set('siliconeEmboss', v)} />
+                <Toggle
+                  label="Raised silicone look"
+                  hint="Hard-edged high-density print"
+                  checked={options.siliconeEmboss}
+                  onChange={(v) => setOptions((p) => ({ ...p, siliconeEmboss: v, puffPrint: v ? false : p.puffPrint }))}
+                />
               </div>
 
               <div className="border-t border-neutral-800 pt-4 space-y-3">

@@ -1,6 +1,15 @@
 import { TextOptions } from './textCanvas';
 
-export type PreviewBackdrop = 'check-dark' | 'check-light' | 'jet-black' | 'washed-charcoal' | 'concrete-grey';
+export type PreviewBackdrop =
+  | 'check-dark'
+  | 'check-light'
+  | 'jet-black'
+  | 'washed-charcoal'
+  | 'concrete-grey'
+  | 'blush'
+  | 'sage'
+  | 'cream'
+  | 'baby-blue';
 
 export interface Preset {
   id: string;
@@ -11,9 +20,10 @@ export interface Preset {
   options: Partial<Omit<TextOptions, 'text' | 'scale'>>;
 }
 
-export type PresetCategory = 'streetwear' | '3d' | 'luxury' | 'vintage' | 'script' | 'sport' | 'mine';
+export type PresetCategory = 'puff' | 'streetwear' | '3d' | 'luxury' | 'vintage' | 'script' | 'sport' | 'mine';
 
 export const PRESET_CATEGORIES: { id: PresetCategory; label: string }[] = [
+  { id: 'puff', label: 'Puff & bubble' },
   { id: 'streetwear', label: 'Streetwear' },
   { id: '3d', label: '3D & chrome' },
   { id: 'luxury', label: 'Luxury' },
@@ -27,6 +37,117 @@ const BONE = '#F2F2F7';
 const INK = '#0A0A0A';
 
 export const PRESETS: Preset[] = [
+  // ---------- Puff & bubble ----------
+  {
+    id: 'puff-pastel',
+    name: 'Pastel Puff',
+    category: 'puff',
+    backdrop: 'blush',
+    options: { fontFamily: 'Fredoka', fontWeight: '700', fontSize: 88, letterSpacing: 2, fillColor: '#F6D9DE', puffPrint: true, puffSize: 55, puffShine: 35 },
+  },
+  {
+    id: 'puff-tonal-black',
+    name: 'Tonal Puff',
+    category: 'puff',
+    backdrop: 'jet-black',
+    options: { fontFamily: 'Archivo Black', fontWeight: '400', fontSize: 72, letterSpacing: 6, fillColor: '#2C2C30', puffPrint: true, puffSize: 45, puffShine: 45 },
+  },
+  {
+    id: 'puff-script',
+    name: 'Puff Script',
+    category: 'puff',
+    backdrop: 'cream',
+    options: {
+      fontFamily: 'Pacifico',
+      fontWeight: '400',
+      fontSize: 90,
+      letterSpacing: 0,
+      textTransform: 'none',
+      fillColor: '#FFFFFF',
+      puffPrint: true,
+      puffSize: 50,
+      puffShine: 45,
+    },
+  },
+  {
+    id: 'puff-bubble',
+    name: 'Bubble',
+    category: 'puff',
+    backdrop: 'baby-blue',
+    options: {
+      fontFamily: 'Modak',
+      fontWeight: '400',
+      fontSize: 110,
+      letterSpacing: 2,
+      textTransform: 'none',
+      fillColor: '#FFFFFF',
+      puffPrint: true,
+      puffSize: 70,
+      puffShine: 60,
+    },
+  },
+  {
+    id: 'puff-sage',
+    name: 'Sage Tonal',
+    category: 'puff',
+    backdrop: 'sage',
+    options: {
+      fontFamily: 'Baloo 2',
+      fontWeight: '800',
+      fontSize: 84,
+      letterSpacing: 0,
+      textTransform: 'lowercase',
+      fillColor: '#B9C4AA',
+      puffPrint: true,
+      puffSize: 50,
+      puffShine: 25,
+    },
+  },
+  {
+    id: 'puff-varsity',
+    name: 'Varsity Puff',
+    category: 'puff',
+    backdrop: 'cream',
+    options: {
+      fontFamily: 'Titan One',
+      fontWeight: '400',
+      fontSize: 80,
+      letterSpacing: 4,
+      fillColor: '#FFFFFF',
+      hasStroke: true,
+      strokeColor: '#9F1239',
+      strokeWidth: 6,
+      puffPrint: true,
+      puffSize: 45,
+      puffShine: 40,
+    },
+  },
+  {
+    id: 'puff-candy',
+    name: 'Candy Puff',
+    category: 'puff',
+    backdrop: 'check-dark',
+    options: {
+      fontFamily: 'Rubik Bubbles',
+      fontWeight: '400',
+      fontSize: 92,
+      letterSpacing: 2,
+      fillType: 'gradient-linear',
+      gradientStart: '#F9A8D4',
+      gradientEnd: '#A78BFA',
+      gradientAngle: 0,
+      puffPrint: true,
+      puffSize: 45,
+      puffShine: 55,
+    },
+  },
+  {
+    id: 'puff-chrome',
+    name: 'Chrome Bubble',
+    category: 'puff',
+    backdrop: 'jet-black',
+    options: { fontFamily: 'Chewy', fontWeight: '400', fontSize: 96, letterSpacing: 2, fillType: 'chrome', puffPrint: true, puffSize: 55, puffShine: 70 },
+  },
   // ---------- Streetwear ----------
   {
     id: 'tonal-silicone',
