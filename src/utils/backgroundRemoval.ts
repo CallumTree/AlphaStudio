@@ -32,7 +32,7 @@ export async function removeBackgroundAI(
     onProgress?.(last, label);
   };
 
-  const blob = await removeBackground(imageSource, {
+  const config = {
     progress: (key: string, current: number, total: number) => {
       if (key.includes('fetch')) {
         downloads.set(key, { current, total });
@@ -48,8 +48,18 @@ export async function removeBackgroundAI(
         report(0.7 + ratio * 0.29, 'Cutting out subject…');
       }
     },
-    output: { format: 'image/png', quality: 1.0 },
-  });
+    output: { format: 'image/png' as const, quality: 1.0 },
+  };
+
+  // Run the model in a background worker so the page stays responsive;
+  // fall back to the main thread if the browser can't.
+  let blob: Blob;
+  try {
+    blob = await removeBackground(imageSource, { ...config, proxyToWorker: true });
+  } catch (err) {
+    console.warn('Worker cutout failed, retrying on main thread', err);
+    blob = await removeBackground(imageSource, config);
+  }
 
   onProgress?.(1, 'Done');
   return blob;

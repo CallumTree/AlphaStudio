@@ -18,7 +18,8 @@ export function useTween(target: number, duration = 380): number {
     const start = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
+      // rAF timestamps can be slightly earlier than performance.now(): clamp to 0–1
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
       const eased = 1 - Math.pow(1 - t, 3);
       const v = fromRef.current + (target - fromRef.current) * eased;
       valueRef.current = v;

@@ -28,7 +28,18 @@ import {
   addStickerBorder,
 } from '../utils/backgroundRemoval';
 import { SAMPLE_IMAGES } from '../utils/sampleImages';
-import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, slugify } from '../utils/exportImage';
+import {
+  canvasToBlob,
+  saveImage,
+  copyImage,
+  canCopyImages,
+  canShareFiles,
+  slugify,
+  setPngDpi,
+  makePrintSafe,
+  hasTransparency,
+} from '../utils/exportImage';
+import { saveCutoutDraft, loadCutoutDraft, clearCutoutDraft, CutoutDraft } from '../utils/draftStore';
 import { Slider, Toggle, Segmented, Panel, Button, Swatches, isTouchDevice } from './ui';
 import { useTween } from '../utils/useTween';
 
@@ -56,7 +67,7 @@ export function ImageBackgroundRemover() {
   const [textBgMode, setTextBgMode] = useState<'white' | 'black'>('white');
   const [textThreshold, setTextThreshold] = useState(93);
   const [textFeather, setTextFeather] = useState(18);
-  const [textMakeSolid, setTextMakeSolid] = useState(true);
+  const [textMakeSolid, setTextMakeSolid] = useState(false);
   const [textRecolorOn, setTextRecolorOn] = useState(false);
   const [textRecolor, setTextRecolor] = useState('#ffffff');
 
@@ -82,7 +93,11 @@ export function ImageBackgroundRemover() {
   const [stickerColor, setStickerColor] = useState('#ffffff');
 
   // View
-  const [viewMode, setViewMode] = useState<ViewMode>('compare');
+  const [viewMode, setViewMode] = useState<ViewMode>('original');
+  const [hasAlpha, setHasAlpha] = useState(false);
+  const [printSafeEdges, setPrintSafeEdges] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [resumable, setResumable] = useState<CutoutDraft | null>(null);
   const [splitPos, setSplitPos] = useState(50);
   const [backdrop, setBackdrop] = useState<Backdrop>('check-dark');
   const [isDragging, setIsDragging] = useState(false);
@@ -166,6 +181,29 @@ export function ImageBackgroundRemover() {
     renderDisplay();
   }, [renderDisplay, hasImage]);
 
+  // ---------- Autosave (IndexedDB) ----------
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const imageNameRef = useRef('image');
+  const scheduleDraftSave = () => {
+    if (draftTimer.current) clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(async () => {
+      const orig = origCanvasRef.current;
+      const res = resultCanvasRef.current;
+      if (!orig || !res) return;
+      try {
+        const [original, result] = await Promise.all([canvasToBlob(orig), canvasToBlob(res)]);
+        await saveCutoutDraft({ name: imageNameRef.current, original, result, savedAt: Date.now() });
+      } catch {
+        /* best effort */
+      }
+    }, 900);
+  };
+
+  // Offer to resume the last cutout
+  useEffect(() => {
+    loadCutoutDraft().then((d) => d && setResumable(d));
+  }, []);
+
   // ---------- History ----------
   const pushHistory = useCallback(() => {
     const canvas = resultCanvasRef.current;
@@ -178,6 +216,9 @@ export function ImageBackgroundRemover() {
     historyRef.current = h;
     stepRef.current = h.length - 1;
     setHistoryVersion((v) => v + 1);
+    setHasAlpha(hasTransparency(canvas));
+    scheduleDraftSave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const restoreStep = (step: number) => {
@@ -190,6 +231,8 @@ export function ImageBackgroundRemover() {
     stepRef.current = step;
     setDims({ width: snap.width, height: snap.height });
     setHistoryVersion((v) => v + 1);
+    setHasAlpha(hasTransparency(canvas));
+    scheduleDraftSave();
     renderDisplay();
   };
 
@@ -241,6 +284,8 @@ export function ImageBackgroundRemover() {
         stepRef.current = -1;
         pushHistory();
         setImageName(name);
+        imageNameRef.current = name;
+        setViewMode('original');
         setSticker(false);
         setAiStatus('');
         setHasImage(true);
@@ -314,6 +359,7 @@ export function ImageBackgroundRemover() {
     });
     if (crop) trimInPlace(res);
     pushHistory();
+    setViewMode('compare');
     renderDisplay();
   };
 
@@ -400,6 +446,7 @@ export function ImageBackgroundRemover() {
     setWandColor(color);
     removeColorBackground(res, color, wandTolerance, wandFeather, wandContiguous, xi, yi);
     pushHistory();
+    if (viewMode === 'original') setViewMode('compare');
     renderDisplay();
   };
 
@@ -505,12 +552,25 @@ export function ImageBackgroundRemover() {
     renderDisplay();
   };
 
-  const handleSave = async () => {
+  /** Final file: transparent PNG tagged 300 dpi, optionally with hard print-safe edges. */
+  const buildExport = (): HTMLCanvasElement | null => {
     const final = composeFinal();
+    if (!final) return null;
+    if (!printSafeEdges) return final;
+    const copy = document.createElement('canvas');
+    copy.width = final.width;
+    copy.height = final.height;
+    copy.getContext('2d')!.drawImage(final, 0, 0);
+    return makePrintSafe(copy);
+  };
+
+  const handleSave = async () => {
+    if (!hasAlpha) return;
+    const final = buildExport();
     if (!final) return;
     setSaving(true);
     try {
-      const blob = await canvasToBlob(final);
+      const blob = await setPngDpi(await canvasToBlob(final), 300);
       const result = await saveImage(blob, `${imageName}-transparent.png`);
       if (result !== 'cancelled') {
         setSavedAt(Date.now());
@@ -524,8 +584,8 @@ export function ImageBackgroundRemover() {
   };
 
   const handleCopy = async () => {
-    const final = composeFinal();
-    if (!final) return;
+    const final = buildExport();
+    if (!final || !hasAlpha) return;
     const ok = await copyImage(() => canvasToBlob(final));
     if (ok) {
       setCopied(true);
@@ -536,12 +596,49 @@ export function ImageBackgroundRemover() {
   };
 
   const closeImage = () => {
+    if (hasAlpha && !confirmClose) {
+      setConfirmClose(true);
+      setTimeout(() => setConfirmClose(false), 3000);
+      return;
+    }
+    setConfirmClose(false);
+    clearCutoutDraft();
+    setResumable(null);
+    setHasAlpha(false);
     setHasImage(false);
     origCanvasRef.current = null;
     resultCanvasRef.current = null;
     historyRef.current = [];
     stepRef.current = -1;
     setError(null);
+  };
+
+  const resumeDraft = () => {
+    const d = resumable;
+    if (!d) return;
+    const origUrl = URL.createObjectURL(d.original);
+    const resUrl = URL.createObjectURL(d.result);
+    loadFromUrl(origUrl, d.name, null, true);
+    // once the original is in, swap the saved result back in
+    const img = new Image();
+    img.onload = () => {
+      const wait = () => {
+        const res = resultCanvasRef.current;
+        if (!res || !origCanvasRef.current) return requestAnimationFrame(wait);
+        res.width = img.naturalWidth;
+        res.height = img.naturalHeight;
+        const ctx = res.getContext('2d', { willReadFrequently: true })!;
+        ctx.clearRect(0, 0, res.width, res.height);
+        ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(resUrl);
+        setDims({ width: res.width, height: res.height });
+        pushHistory();
+        setViewMode('compare');
+        renderDisplay();
+      };
+      setTimeout(wait, 60);
+    };
+    img.src = resUrl;
   };
 
   const fileInput = (
@@ -581,6 +678,12 @@ export function ImageBackgroundRemover() {
             <Upload className="w-4 h-4" />
             {touch ? 'Choose photo' : 'Choose image'}
           </Button>
+          {resumable && (
+            <Button variant="secondary" className="mx-auto mt-3 w-full sm:w-auto" onClick={resumeDraft}>
+              <RotateCcw className="w-4 h-4" />
+              Resume "{resumable.name}"
+            </Button>
+          )}
           {!touch && (
             <p className="text-xs text-steel-400 mt-3">Or drop a file here, or paste with Ctrl/⌘+V</p>
           )}
@@ -629,7 +732,7 @@ export function ImageBackgroundRemover() {
       {fileInput}
 
       {/* Preview — first on mobile, right column on desktop */}
-      <div className="lg:col-span-7 lg:order-2 lg:sticky lg:top-20 space-y-3">
+      <div className="lg:col-span-7 lg:order-2 sticky top-14 lg:top-20 z-20 space-y-3">
         <div className="panel overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-steel-950 bg-steel-800/70">
             <div className="flex-1 min-w-[220px] max-w-xs">
@@ -659,7 +762,7 @@ export function ImageBackgroundRemover() {
                   aria-label={`${label} background`}
                   aria-pressed={backdrop === v}
                   onClick={() => setBackdrop(v)}
-                  className={`w-8 h-8 rounded-[3px] border cursor-pointer ${cls} ${
+                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[3px] border cursor-pointer ${cls} ${
                     backdrop === v ? 'border-readout outline outline-1 outline-offset-1 outline-readout' : 'border-steel-950'
                   }`}
                 />
@@ -670,7 +773,7 @@ export function ImageBackgroundRemover() {
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
-            className={`viewport relative flex items-center justify-center p-5 sm:p-8 min-h-[260px] ${backdropClass}`}
+            className={`viewport relative flex items-center justify-center p-4 sm:p-8 min-h-[170px] sm:min-h-[260px] ${backdropClass}`}
           >
             <div className="brackets" aria-hidden="true" />
             <div className="ruler-x" aria-hidden="true" />
@@ -684,14 +787,14 @@ export function ImageBackgroundRemover() {
                 </span>
               </div>
             )}
-            <div ref={wrapRef} className="relative inline-block max-w-full">
+            <div ref={wrapRef} className="relative z-[2] inline-block max-w-full">
               <canvas
                 ref={displayCanvasRef}
                 onPointerDown={onCanvasPointerDown}
                 onPointerMove={onCanvasPointerMove}
                 onPointerUp={endStroke}
                 onPointerCancel={endStroke}
-                className={`block max-w-full w-auto h-auto max-h-[52vh] lg:max-h-[560px] ${
+                className={`block max-w-full w-auto h-auto max-h-[22vh] sm:max-h-[44vh] lg:max-h-[560px] ${
                   mode === 'brush' || mode === 'wand' ? 'cursor-crosshair' : ''
                 }`}
                 style={{ touchAction: mode === 'brush' ? 'none' : 'manipulation' }}
@@ -747,25 +850,42 @@ export function ImageBackgroundRemover() {
             <Button variant="ghost" className="px-3" aria-label="Redo" onClick={() => restoreStep(stepRef.current + 1)} disabled={!canRedo}>
               <Redo2 className="w-4 h-4" />
             </Button>
-            <Button variant="ghost" className="px-3" onClick={handleReset}>
+            <Button variant="ghost" className="px-3" aria-label="Reset to original" onClick={handleReset}>
               <RotateCcw className="w-4 h-4" />
               <span className="hidden sm:inline">Reset</span>
             </Button>
             <span className="readout text-[13px] hidden md:inline">
               {shownW} × {shownH} px
+              <span className="text-steel-400 ml-2">
+                {(shownW / 300).toFixed(1)} × {(shownH / 300).toFixed(1)} in @300
+              </span>
             </span>
-            <div className="flex-1" />
+            <div className="flex-1 text-right sm:hidden text-[11px] leading-tight text-steel-400">
+              {!hasAlpha && 'Remove the background first'}
+            </div>
+            <div className="hidden sm:block flex-1" />
             {canCopyImages() && (
               <Button variant="secondary" onClick={handleCopy}>
                 {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 {copied ? 'Copied' : 'Copy'}
               </Button>
             )}
-            <Button variant="primary" onClick={handleSave} disabled={saving} className={`flex-1 sm:flex-none ${saving ? 'busy-stripes' : ''}`}>
+            <Button
+              variant="primary"
+              onClick={handleSave}
+              disabled={saving || !hasAlpha}
+              title={hasAlpha ? undefined : 'Remove the background first'}
+              className={`flex-1 sm:flex-none ${saving ? 'busy-stripes' : ''}`}
+            >
               {touch && canShareFiles() ? <Share2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
               {touch && canShareFiles() ? 'Save / Share' : 'Download'}
             </Button>
           </div>
+          {!hasAlpha && (
+            <p className="hidden sm:block px-3 pb-3 -mt-1 text-xs text-steel-400">
+              Nothing removed yet. Use Auto, White, Wand or Brush first, then download your transparent PNG.
+            </p>
+          )}
         </div>
         {error && (
           <div className="p-3 rounded-[3px] bg-rose-950/50 border border-rose-800/70 text-sm text-rose-200 flex items-start gap-2">
@@ -787,8 +907,14 @@ export function ImageBackgroundRemover() {
               <ImagePlus className="w-4 h-4" />
               New
             </Button>
-            <Button variant="ghost" className="px-3" aria-label="Close image" onClick={closeImage}>
+            <Button
+              variant={confirmClose ? 'primary' : 'ghost'}
+              className="px-3"
+              aria-label={confirmClose ? 'Tap again to discard this image' : 'Close image'}
+              onClick={closeImage}
+            >
               <X className="w-4 h-4" />
+              {confirmClose && <span className="text-xs">Discard?</span>}
             </Button>
           </div>
         </div>
@@ -945,6 +1071,12 @@ export function ImageBackgroundRemover() {
               Clean edges
             </Button>
           </div>
+          <Toggle
+            label="Print-safe edges"
+            hint="No half-transparent pixels, for DTF and screen print. Leave off for web"
+            checked={printSafeEdges}
+            onChange={setPrintSafeEdges}
+          />
           <Toggle label="Sticker outline" hint="Die-cut border around the subject" checked={sticker} onChange={setSticker} />
           {sticker && (
             <div className="space-y-3">

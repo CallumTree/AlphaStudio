@@ -209,7 +209,7 @@ interface CharGlyph {
   descent: number;
 }
 
-interface HorizontalLineMetric {
+export interface HorizontalLineMetric {
   text: string;
   chars: CharGlyph[];
   totalAdvance: number;
@@ -219,7 +219,7 @@ interface HorizontalLineMetric {
   whole?: boolean;
 }
 
-interface VerticalSlot {
+export interface VerticalSlot {
   char: string;
   isGap: boolean;
   width: number;
@@ -227,7 +227,7 @@ interface VerticalSlot {
   slotHeight: number;
 }
 
-interface LayoutBox {
+export interface LayoutBox {
   width: number;
   height: number;
   contentX: number;
@@ -267,7 +267,7 @@ function buildFontString(
   return `${fontStyle} ${fontWeight} ${fontSizePx}px "${fontFamily}", sans-serif`;
 }
 
-function computeLayout(
+export function computeLayout(
   ctx: CanvasRenderingContext2D,
   options: TextOptions,
   renderScale: number
@@ -1258,6 +1258,8 @@ function draw3D(ctx: CanvasRenderingContext2D, layout: LayoutBox, o: TextOptions
 /**
  * Measure and render transparent text & technical frames into an HTML5 Canvas
  */
+export { reach3D, mixColor };
+
 export function renderTextToCanvas(options: TextOptions): HTMLCanvasElement {
   const renderScale = options.scale;
   const measureCanvas = document.createElement('canvas');
@@ -1451,9 +1453,12 @@ function renderCurvedTextCanvas(
     });
   });
 
+  const outerW = options.hasOuterStroke ? options.outerStrokeWidth * renderScale * 2 : 0;
   const extraPad =
     actualPadding +
     actualStrokeWidth +
+    outerW +
+    (options.has3D ? reach3D(options) * renderScale : 0) +
     (options.hasShadow ? options.shadowBlur * renderScale : 0) +
     (options.siliconeEmboss ? 10 * renderScale : 0);
 
@@ -1475,9 +1480,83 @@ function renderCurvedTextCanvas(
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
 
-  const styleFill = createFillStyle(ctx, artCanvas.width, artCanvas.height, options);
+  const styleFill = createFillStyle(ctx, artCanvas.width, artCanvas.height, options, {
+    y: extraPad,
+    h: artCanvas.height - extraPad * 2,
+  });
   const centerX = artCanvas.width / 2 - (minProjX + maxProjX) / 2;
   const centerY = artCanvas.height / 2 - (minProjY + maxProjY) / 2;
+
+  /** Draw every glyph of the arc, shifted by (dx, dy). */
+  const arcPass = (
+    dx: number,
+    dy: number,
+    doFill: boolean,
+    fill: string | CanvasGradient,
+    doStroke: boolean,
+    strokeW: number,
+    strokeCol: string
+  ) => {
+    lineInfos.forEach((li, lineIdx) => {
+      const lineRadius = isUpArc
+        ? radius - lineIdx * actualLineHeight
+        : radius + lineIdx * actualLineHeight;
+      let currentX = -li.totalW / 2;
+      for (const c of li.chars) {
+        const charMidX = currentX + c.width / 2;
+        const theta = charMidX * anglePerPixel - (Math.PI / 2) * (isUpArc ? 1 : -1);
+        ctx.save();
+        ctx.translate(centerX + dx + lineRadius * Math.cos(theta), centerY + dy + lineRadius * Math.sin(theta));
+        ctx.rotate(theta + (Math.PI / 2) * (isUpArc ? 1 : -1));
+        if (doStroke && strokeW > 0) {
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = strokeW;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.strokeText(c.char, 0, 0);
+        }
+        if (doFill) {
+          ctx.fillStyle = fill;
+          ctx.fillText(c.char, 0, 0);
+        }
+        ctx.restore();
+        currentX += c.width + actualLetterSpacing;
+      }
+    });
+  };
+
+  // 3D behind the arc
+  if (options.has3D) {
+    const a3 = (options.angle3D * Math.PI) / 180;
+    const ux = Math.cos(a3);
+    const uy = Math.sin(a3);
+    const ol = actualStrokeWidth + outerW;
+    if (options.style3D === 'echo' || options.style3D === 'outline-echo') {
+      const gap = options.depth3D * renderScale;
+      for (let k = options.layers3D; k >= 1; k--) {
+        if (options.style3D === 'echo') {
+          const col = k % 2 === 1 ? options.color3D : options.color3DEnd;
+          arcPass(ux * gap * k, uy * gap * k, true, col, ol > 0, ol, col);
+        } else {
+          arcPass(ux * gap * k, uy * gap * k, false, '', true, ol + Math.max(1.5 * renderScale, gap * 0.3), options.color3D);
+        }
+      }
+    } else {
+      const steps = Math.max(1, Math.round(reach3D(options) * renderScale));
+      for (let d = steps; d >= 1; d--) {
+        const col =
+          options.style3D === 'shaded' ? mixColor(options.color3D, options.color3DEnd, d / steps) : options.color3D;
+        if (options.style3D === 'long') ctx.globalAlpha = 0.9 * (1 - d / (steps + 1));
+        arcPass(ux * d, uy * d, true, col, ol > 0, ol, col);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // second outline
+  if (outerW > 0) {
+    arcPass(0, 0, false, '', true, actualStrokeWidth + outerW, options.outerStrokeColor);
+  }
 
   if (options.hasShadow) {
     ctx.shadowColor = options.shadowColor;
@@ -1485,38 +1564,16 @@ function renderCurvedTextCanvas(
     ctx.shadowOffsetX = options.shadowOffsetX * renderScale;
     ctx.shadowOffsetY = options.shadowOffsetY * renderScale;
   }
-
-  lineInfos.forEach((li, lineIdx) => {
-    const lineRadius = isUpArc
-      ? radius - lineIdx * actualLineHeight
-      : radius + lineIdx * actualLineHeight;
-    let currentX = -li.totalW / 2;
-
-    for (const c of li.chars) {
-      const charMidX = currentX + c.width / 2;
-      const theta =
-        charMidX * anglePerPixel - (Math.PI / 2) * (isUpArc ? 1 : -1);
-      ctx.save();
-      ctx.translate(
-        centerX + lineRadius * Math.cos(theta),
-        centerY + lineRadius * Math.sin(theta)
-      );
-      ctx.rotate(theta + (Math.PI / 2) * (isUpArc ? 1 : -1));
-      if (options.hasStroke && actualStrokeWidth > 0) {
-        ctx.strokeStyle = options.strokeColor;
-        ctx.lineWidth = actualStrokeWidth;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.strokeText(c.char, 0, 0);
-      }
-      if (options.fillType !== 'outline-only') {
-        ctx.fillStyle = styleFill;
-        ctx.fillText(c.char, 0, 0);
-      }
-      ctx.restore();
-      currentX += c.width + actualLetterSpacing;
-    }
-  });
+  arcPass(
+    0,
+    0,
+    options.fillType !== 'outline-only',
+    styleFill,
+    options.hasStroke && actualStrokeWidth > 0,
+    actualStrokeWidth,
+    options.strokeColor
+  );
+  ctx.shadowColor = 'transparent';
 
   if (options.distressAmount > 0) {
     applyConcreteDistressMask(

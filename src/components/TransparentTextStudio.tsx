@@ -6,13 +6,23 @@ import {
   TechnicalFrameStyle,
   Style3D,
   renderTextToCanvas,
-  exportTextToSVG,
 } from '../utils/textCanvas';
 import { PRESETS, PRESET_CATEGORIES, Preset, PresetCategory, PreviewBackdrop, loadMyStyles, saveMyStyles } from '../utils/presets';
 import { WEIGHT_LABELS, weightsFor, nearestWeight, ensureFont } from '../utils/fonts';
 import { FontPicker } from './FontPicker';
 import { useTween } from '../utils/useTween';
-import { canvasToBlob, saveImage, copyImage, canCopyImages, canShareFiles, downloadBlob, slugify } from '../utils/exportImage';
+import {
+  canvasToBlob,
+  saveImage,
+  copyImage,
+  canCopyImages,
+  canShareFiles,
+  downloadBlob,
+  slugify,
+  alphaBounds,
+  makePrintSafe,
+  setPngDpi,
+} from '../utils/exportImage';
 import { Slider, Toggle, Segmented, Panel, PanelHeading, Button, Swatches, isTouchDevice } from './ui';
 
 const BACKDROPS: { id: PreviewBackdrop; label: string; className: string }[] = [
@@ -58,13 +68,13 @@ const DIRECTIONS = [
 
 const COLOURS_3D = ['#0A0A0A', '#1C1C1E', '#6B7280', '#F2F2F7', '#B91C1C', '#F97316', '#DB2777', '#1D4ED8', '#7A5200', '#16A34A'];
 
-type ExportSize = '1' | '2' | '4' | '10in' | '12in';
+type ExportSize = '1' | '2' | '4in' | '10in' | '12in';
 const EXPORT_SIZES: { value: ExportSize; label: string }[] = [
-  { value: '1', label: '1×' },
-  { value: '2', label: '2×' },
-  { value: '4', label: '4×' },
+  { value: '4in', label: '4″' },
   { value: '10in', label: '10″' },
   { value: '12in', label: '12″' },
+  { value: '1', label: '1× web' },
+  { value: '2', label: '2× web' },
 ];
 /** Biggest export side. Above this phones (Safari especially) fail to make the image. */
 const MAX_EXPORT_PX = 8192;
@@ -79,20 +89,43 @@ const isDark = (hex: string) => {
 
 type Tab = 'text' | 'colour' | 'effects';
 
+const DRAFT_KEY = 'alphastudio.textDraft.v1';
+
+function loadDraft(): { options: TextOptions; backdrop: PreviewBackdrop; exportSize: ExportSize } | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return {
+      options: { ...DEFAULT_TEXT_OPTIONS, ...d.options },
+      backdrop: d.backdrop ?? 'check-dark',
+      exportSize: EXPORT_SIZES.some((e) => e.value === d.exportSize) ? d.exportSize : '12in',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function TransparentTextStudio() {
-  const [options, setOptions] = useState<TextOptions>(DEFAULT_TEXT_OPTIONS);
-  const [backdrop, setBackdrop] = useState<PreviewBackdrop>('check-dark');
+  const [draft] = useState(loadDraft);
+  const [options, setOptions] = useState<TextOptions>(draft?.options ?? DEFAULT_TEXT_OPTIONS);
+  const [backdrop, setBackdrop] = useState<PreviewBackdrop>(draft?.backdrop ?? 'check-dark');
   const [tab, setTab] = useState<Tab>('text');
   const [category, setCategory] = useState<PresetCategory>('puff');
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [myStyles, setMyStyles] = useState<Preset[]>(() => loadMyStyles());
-  const [exportSize, setExportSize] = useState<ExportSize>('4');
+  const [exportSize, setExportSize] = useState<ExportSize>(draft?.exportSize ?? '12in');
+  const [printSafe, setPrintSafe] = useState(true);
   const [previewDims, setPreviewDims] = useState({ width: 0, height: 0 });
+  const [artDims, setArtDims] = useState({ w: 0, h: 0 });
   const [busy, setBusy] = useState(false);
+  const [svgBusy, setSvgBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [scanKey, setScanKey] = useState(0);
   const [savedAt, setSavedAt] = useState(0);
+  const [naming, setNaming] = useState<string | null>(null);
 
   const previewRef = useRef<HTMLCanvasElement | null>(null);
   const touch = isTouchDevice();
@@ -104,10 +137,24 @@ export function TransparentTextStudio() {
     setOptions((prev) => ({ ...prev, [key]: value }));
   }, []);
 
+  // Autosave the design on this device so a reload never loses work
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ options, backdrop, exportSize }));
+      } catch {
+        /* storage full or blocked */
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [options, backdrop, exportSize]);
+
   const draw = useCallback(() => {
     const rendered = renderTextToCanvas({ ...options, scale: previewScale });
     const target = previewRef.current;
     setPreviewDims({ width: rendered.width, height: rendered.height });
+    const bounds = alphaBounds(rendered);
+    setArtDims(bounds ? { w: bounds.w / previewScale, h: bounds.h / previewScale } : { w: 0, h: 0 });
     if (!target) return;
     target.width = rendered.width;
     target.height = rendered.height;
@@ -130,22 +177,52 @@ export function TransparentTextStudio() {
   }, [draw, options.fontFamily, options.fontWeight, options.fontStyle, options.frameStyle]);
 
   // ---------- Export size ----------
-  const baseW = previewDims.width / previewScale;
-  const baseH = previewDims.height / previewScale;
-  const { exportScale, capped } = useMemo(() => {
-    if (!baseW || !baseH) return { exportScale: 1, capped: false };
-    const wanted = exportSize.endsWith('in') ? (parseInt(exportSize, 10) * 300) / baseW : Number(exportSize);
-    const maxScale = MAX_EXPORT_PX / Math.max(baseW, baseH);
-    return { exportScale: Math.min(wanted, maxScale), capped: wanted > maxScale };
-  }, [exportSize, baseW, baseH]);
-  const exportW = Math.round(baseW * exportScale);
-  const exportH = Math.round(baseH * exportScale);
+  // Inch sizes mean the artwork itself (edge to edge, no margin) at 300 dpi.
+  const isPrint = exportSize.endsWith('in');
+  const inches = isPrint ? parseFloat(exportSize) : 0;
+  const { exportW, exportH, capped } = useMemo(() => {
+    if (isPrint) {
+      if (!artDims.w) return { exportW: 0, exportH: 0, capped: false };
+      let w = Math.round(inches * 300);
+      let h = Math.round((w * artDims.h) / artDims.w);
+      const capped = Math.max(w, h) > MAX_EXPORT_PX;
+      if (capped) {
+        const k = MAX_EXPORT_PX / Math.max(w, h);
+        w = Math.round(w * k);
+        h = Math.round(h * k);
+      }
+      return { exportW: w, exportH: h, capped };
+    }
+    const k = Number(exportSize);
+    const baseW = previewDims.width / previewScale;
+    const baseH = previewDims.height / previewScale;
+    return { exportW: Math.round(baseW * k), exportH: Math.round(baseH * k), capped: false };
+  }, [isPrint, inches, artDims, exportSize, previewDims, previewScale]);
   const shownW = useTween(exportW);
   const shownH = useTween(exportH);
 
   const fileBase = slugify(options.text, 'alphastudio');
 
-  const makeBlob = () => canvasToBlob(renderTextToCanvas({ ...options, scale: exportScale }));
+  /** Render the file: print sizes are cropped to the artwork and made exactly N inches wide. */
+  const buildExport = (): HTMLCanvasElement => {
+    if (!isPrint) return renderTextToCanvas({ ...options, scale: Number(exportSize) });
+    const one = renderTextToCanvas({ ...options, scale: 1 });
+    const b1 = alphaBounds(one);
+    if (!b1) return one;
+    const scale = exportW / b1.w;
+    const big = renderTextToCanvas({ ...options, scale });
+    const b = alphaBounds(big) ?? { x: 0, y: 0, w: big.width, h: big.height };
+    const out = document.createElement('canvas');
+    out.width = exportW;
+    out.height = Math.max(1, Math.round((b.h * exportW) / b.w));
+    const ctx = out.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(big, b.x, b.y, b.w, b.h, 0, 0, out.width, out.height);
+    if (printSafe) makePrintSafe(out);
+    return out;
+  };
+
+  const makeBlob = async () => setPngDpi(await canvasToBlob(buildExport()), isPrint ? 300 : 72);
 
   const handleSave = async () => {
     setBusy(true);
@@ -153,9 +230,10 @@ export function TransparentTextStudio() {
     try {
       // let the "Saving…" state paint before the heavy render
       await new Promise((r) => setTimeout(r, 30));
-      const canvas = renderTextToCanvas({ ...options, scale: exportScale });
-      const blob = await canvasToBlob(canvas);
-      const result = await saveImage(blob, `${fileBase}-${canvas.width}px.png`);
+      const canvas = buildExport();
+      const blob = await setPngDpi(await canvasToBlob(canvas), isPrint ? 300 : 72);
+      const name = isPrint ? `${fileBase}-${inches}in-300dpi.png` : `${fileBase}-${canvas.width}px.png`;
+      const result = await saveImage(blob, name);
       if (result !== 'cancelled') {
         setSavedAt(Date.now());
         setTimeout(() => setSavedAt(0), 1500);
@@ -172,23 +250,24 @@ export function TransparentTextStudio() {
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } else setError("Copy isn't supported in this browser — use Save instead.");
+    } else setError("Copy isn't supported in this browser. Use Save instead.");
   };
 
-  // SVG only matches the PNG for plain styles
-  const svgSupported =
-    options.fillType !== 'chrome' &&
-    options.fillType !== 'gold' &&
-    !options.curved &&
-    !options.siliconeEmboss &&
-    !options.puffPrint &&
-    !options.has3D &&
-    !options.hasOuterStroke &&
-    options.distressAmount === 0;
-
-  const handleSvg = () => {
-    const svg = exportTextToSVG(options);
-    if (svg) downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${fileBase}.svg`);
+  /** Outlined vector SVG: text converted to paths, opens anywhere without fonts. */
+  const handleSvg = async () => {
+    setSvgBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { exportVectorSVG } = await import('../utils/vectorExport');
+      const { svg, omitted } = await exportVectorSVG(options, isPrint ? inches : undefined);
+      downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${fileBase}${isPrint ? `-${inches}in` : ''}-vector.svg`);
+      if (omitted.length) setNotice(`Vector file saved. Left out (PNG only): ${omitted.join(', ')}.`);
+    } catch (err) {
+      setError(`Couldn't make the vector file: ${err instanceof Error ? err.message : 'unknown error'}. Check your connection and try again.`);
+    } finally {
+      setSvgBusy(false);
+    }
   };
 
   // ---------- Presets ----------
@@ -204,18 +283,15 @@ export function TransparentTextStudio() {
     setScanKey((k) => k + 1);
   };
 
-  const saveCurrentStyle = () => {
-    const name = window.prompt('Name this style', `My style ${myStyles.length + 1}`);
-    if (!name) return;
+  const saveCurrentStyle = (name: string) => {
+    const clean = name.trim().slice(0, 30) || `My style ${myStyles.length + 1}`;
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { text, scale, ...look } = options;
-    const next = [
-      ...myStyles,
-      { id: `mine-${Date.now()}`, name: name.slice(0, 30), category: 'mine' as const, backdrop, options: look },
-    ];
+    const next = [...myStyles, { id: `mine-${Date.now()}`, name: clean, category: 'mine' as const, backdrop, options: look }];
     setMyStyles(next);
     saveMyStyles(next);
     setCategory('mine');
+    setNaming(null);
   };
 
   const deleteStyle = (id: string) => {
@@ -253,18 +329,30 @@ export function TransparentTextStudio() {
           <RotateCcw className="w-4 h-4" />
         </Button>
       </div>
+      {isPrint && (
+        <Toggle
+          label="Print-safe pixels"
+          hint="Solid edges, soft shadows become halftone dots. Best for DTF, DTG and screen print"
+          checked={printSafe}
+          onChange={setPrintSafe}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-steel-400">
-          {exportSize.endsWith('in') ? `${parseInt(exportSize, 10)} in wide at 300 dpi` : `${exportSize}× screen size`}
+          {isPrint ? `Artwork ${inches} in wide at 300 dpi, transparent background` : `${exportSize}× screen size, for web and social`}
           {capped && <span className="text-amber-400"> (reduced to fit this device)</span>}
         </span>
         <div className="flex-1" />
-        {svgSupported && (
-          <Button variant="ghost" className="px-3" onClick={handleSvg} title="Editable SVG — needs the fonts installed to open correctly">
-            <FileCode2 className="w-4 h-4" />
-            SVG
-          </Button>
-        )}
+        <Button
+          variant="secondary"
+          className="px-3"
+          onClick={handleSvg}
+          disabled={svgBusy || !options.text.trim()}
+          title="Vector SVG with text converted to outlines. For vinyl, screen print and Illustrator"
+        >
+          <FileCode2 className="w-4 h-4" />
+          {svgBusy ? 'Vector…' : 'Vector SVG'}
+        </Button>
         {canCopyImages() && (
           <Button variant="secondary" onClick={handleCopy}>
             {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
@@ -282,6 +370,7 @@ export function TransparentTextStudio() {
           {error}
         </p>
       )}
+      {notice && !error && <p className="text-xs text-steel-300">{notice}</p>}
     </div>
   );
 
@@ -308,7 +397,7 @@ export function TransparentTextStudio() {
             <canvas
               ref={previewRef}
               aria-label="Preview of your design"
-              className="relative block max-w-full max-h-full lg:max-h-[520px] w-auto h-auto select-none"
+              className="relative z-[2] block max-w-full max-h-full lg:max-h-[520px] w-auto h-auto select-none"
             />
           </div>
           {/* bezel strip: live readout + garment colours */}
@@ -364,7 +453,11 @@ export function TransparentTextStudio() {
         {/* Presets */}
         <div className="panel p-4 space-y-3">
           <PanelHeading>Styles</PanelHeading>
-          <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar" role="tablist" aria-label="Style categories">
+          <div
+            className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar [mask-image:linear-gradient(to_right,black_85%,transparent)]"
+            role="tablist"
+            aria-label="Style categories"
+          >
             {PRESET_CATEGORIES.map((c) => (
               <button
                 key={c.id}
@@ -444,15 +537,39 @@ export function TransparentTextStudio() {
                 </div>
               );
             })}
-            {category === 'mine' && (
+            {category === 'mine' && naming === null && (
               <button
                 type="button"
-                onClick={saveCurrentStyle}
+                onClick={() => setNaming(`My style ${myStyles.length + 1}`)}
                 className="h-20 rounded-[3px] border border-dashed border-steel-700 hover:border-steel-500 text-sm text-steel-300 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Save current
               </button>
+            )}
+            {category === 'mine' && naming !== null && (
+              <form
+                className="col-span-2 sm:col-span-3 lg:col-span-2 xl:col-span-3 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveCurrentStyle(naming);
+                }}
+              >
+                <input
+                  autoFocus
+                  aria-label="Style name"
+                  value={naming}
+                  maxLength={30}
+                  onChange={(e) => setNaming(e.target.value)}
+                  className="flex-1 min-w-0 min-h-11 well rounded-[3px] px-3 text-base text-steel-100"
+                />
+                <Button type="submit" variant="primary">
+                  Save
+                </Button>
+                <Button variant="ghost" aria-label="Cancel" onClick={() => setNaming(null)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </form>
             )}
           </div>
           {category === 'mine' && myStyles.length === 0 && (
@@ -656,7 +773,7 @@ export function TransparentTextStudio() {
               <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle
                   label="Puff print"
-                  hint="Soft raised bubble look — works best on its own, without 3D"
+                  hint="A printed 3D look for DTF and DTG. For real puff ink, turn this off and send the flat design"
                   checked={options.puffPrint}
                   onChange={(v) => setOptions((p) => ({ ...p, puffPrint: v, siliconeEmboss: v ? false : p.siliconeEmboss }))}
                 />
@@ -764,7 +881,7 @@ export function TransparentTextStudio() {
               <div className="border-t border-steel-800 pt-4 space-y-3">
                 <Toggle
                   label="Arc"
-                  hint={isVertical ? 'Switch to Horizontal to use the arc' : 'Bend text into a curve (no frame or 3D)'}
+                  hint={isVertical ? 'Switch to Horizontal to use the arc' : 'Bend text into a curve (frames are turned off)'}
                   checked={options.curved}
                   onChange={(v) => !isVertical && setOptions((p) => ({ ...p, curved: v, frameStyle: v ? 'none' : p.frameStyle }))}
                 />

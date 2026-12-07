@@ -78,7 +78,7 @@ export default function App() {
             <span className="font-display text-[10px] text-steel-200">ALPHASTUDIO</span>
             <span className="ml-3">Transparent PNGs for print and merch</span>
           </span>
-          <span>Your images never leave your device.</span>
+          <span>Your images never leave your device. Only use artwork, names and logos you own or have rights to.</span>
         </div>
       </footer>
     </div>

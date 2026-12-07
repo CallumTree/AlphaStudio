@@ -165,6 +165,7 @@ export function PanelHeading({ children, aside }: { children: React.ReactNode; a
 export function Button({
   variant = 'secondary',
   className = '',
+  type = 'button',
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
   const styles = {
@@ -174,8 +175,8 @@ export function Button({
   }[variant];
   return (
     <button
-      type="button"
       {...props}
+      type={type}
       className={`min-h-11 px-4 rounded-[3px] text-sm font-semibold whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${styles} ${className}`}
     />
   );
